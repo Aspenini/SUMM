@@ -1,7 +1,24 @@
 [package]
 name = "summ-installer"
+description = "Mod classification, installation planning, transactional installs and the mod library"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 
 [dependencies]
+summ-core.workspace = true
+summ-storage.workspace = true
+summ-archives.workspace = true
+summ-database.workspace = true
+summ-emulators.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+hex.workspace = true
+uuid.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+zip = { workspace = true }

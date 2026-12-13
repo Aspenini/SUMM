@@ -121,6 +121,20 @@ CREATE TABLE journal (
     backup TEXT,
     PRIMARY KEY (txn_id, seq)
 );
+"#, r#"
+CREATE TABLE shadowed_files (
+    emulator_id TEXT NOT NULL,
+    path_key TEXT NOT NULL,
+    path TEXT NOT NULL,
+    owner_id TEXT NOT NULL,
+    by_owner_id TEXT NOT NULL,
+    stash_path TEXT NOT NULL,
+    size INTEGER NOT NULL,
+    sha256 TEXT NOT NULL,
+    PRIMARY KEY (emulator_id, path_key, owner_id)
+);
+CREATE INDEX shadowed_by ON shadowed_files(by_owner_id);
+CREATE INDEX shadowed_owner ON shadowed_files(owner_id);
 "#];
 
 pub fn migrate(conn: &Connection) -> Result<()> {

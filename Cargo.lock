@@ -1223,6 +1223,17 @@ version = "0.1.0"
 [[package]]
 name = "summ-emulators"
 version = "0.1.0"
+dependencies = [
+ "hex",
+ "regex",
+ "sha2 0.10.9",
+ "summ-compatibility",
+ "summ-core",
+ "summ-platform",
+ "summ-storage",
+ "tempfile",
+ "tracing",
+]
 
 [[package]]
 name = "summ-engine"
@@ -1247,6 +1258,21 @@ version = "0.1.0"
 [[package]]
 name = "summ-installer"
 version = "0.1.0"
+dependencies = [
+ "hex",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "summ-archives",
+ "summ-core",
+ "summ-database",
+ "summ-emulators",
+ "summ-storage",
+ "tempfile",
+ "tracing",
+ "uuid",
+ "zip",
+]
 
 [[package]]
 name = "summ-integration-tests"
@@ -1643,6 +1669,18 @@ name = "utf_types"
 version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3a3b425286980a367278453f3b6d28cdcb134b574e5a35824a6ff5eebad50bb6"
+
+[[package]]
+name = "uuid"
+version = "1.26.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2ef6dac1e96601b4fb3acccccff2139741fcb757cb9a36089bf5be91cfb285ce"
+dependencies = [
+ "getrandom",
+ "js-sys",
+ "serde_core",
+ "wasm-bindgen",
+]
 
 [[package]]
 name = "vcpkg"

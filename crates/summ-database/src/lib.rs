@@ -14,6 +14,11 @@ use serde::{Serialize, de::DeserializeOwned};
 use summ_core::model::{ModKind, ModOrigin, RelationKind};
 use summ_core::{Result, SummError};
 
+/// The SQLite transaction type passed to [`Database::with_tx`] closures.
+pub use rusqlite::Transaction as DbTx;
+/// Error type returned inside [`Database::with_tx`] closures.
+pub use rusqlite::Error as DbError;
+
 fn db_err(e: rusqlite::Error) -> SummError {
     SummError::Database(e.to_string())
 }
@@ -74,6 +79,19 @@ pub struct OwnedFile {
     pub sha256: String,
     /// Moved into the SUMM stash because its owner is disabled.
     pub stashed: bool,
+}
+
+/// A mod's file that another mod overwrote. The original is kept at `stash_path` and is
+/// restored when the overwriting mod (`by_owner_id`) is uninstalled.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ShadowedFile {
+    pub emulator_id: String,
+    pub path: String,
+    pub owner_id: String,
+    pub by_owner_id: String,
+    pub stash_path: String,
+    pub size: u64,
+    pub sha256: String,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -387,6 +405,7 @@ impl Database {
         tx.execute("DELETE FROM owned_files WHERE owner_type = 'mod' AND owner_id = ?1", [id])?;
         tx.execute("DELETE FROM relations WHERE mod_id = ?1", [id])?;
         tx.execute("DELETE FROM profile_mods WHERE mod_id = ?1", [id])?;
+        tx.execute("DELETE FROM shadowed_files WHERE owner_id = ?1", [id])?;
         tx.execute("DELETE FROM mods WHERE id = ?1", [id])?;
         Ok(())
     }
@@ -721,6 +740,56 @@ impl Database {
             .map_err(db_err)
     }
 
+    // ------------------------------------------------------------------ shadowed files
+
+    fn row_to_shadow(r: &rusqlite::Row<'_>) -> rusqlite::Result<ShadowedFile> {
+        Ok(ShadowedFile {
+            emulator_id: r.get("emulator_id")?,
+            path: r.get("path")?,
+            owner_id: r.get("owner_id")?,
+            by_owner_id: r.get("by_owner_id")?,
+            stash_path: r.get("stash_path")?,
+            size: r.get::<_, i64>("size")? as u64,
+            sha256: r.get("sha256")?,
+        })
+    }
+
+    pub fn put_shadow_tx(tx: &rusqlite::Transaction<'_>, f: &ShadowedFile) -> rusqlite::Result<()> {
+        tx.execute(
+            "INSERT OR REPLACE INTO shadowed_files(emulator_id, path_key, path, owner_id, by_owner_id, stash_path, size, sha256)
+             VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            params![f.emulator_id, path_key(&f.path), f.path, f.owner_id, f.by_owner_id, f.stash_path, f.size as i64, f.sha256],
+        )?;
+        Ok(())
+    }
+
+    pub fn delete_shadow_tx(tx: &rusqlite::Transaction<'_>, emulator_id: &str, path: &str, owner_id: &str) -> rusqlite::Result<()> {
+        tx.execute(
+            "DELETE FROM shadowed_files WHERE emulator_id = ?1 AND path_key = ?2 AND owner_id = ?3",
+            params![emulator_id, path_key(path), owner_id],
+        )?;
+        Ok(())
+    }
+
+    fn shadows_where(&self, column: &str, id: &str) -> Result<Vec<ShadowedFile>> {
+        let conn = self.conn.lock();
+        let mut st = conn
+            .prepare(&format!("SELECT * FROM shadowed_files WHERE {column} = ?1 ORDER BY path"))
+            .map_err(db_err)?;
+        let rows = st.query_map([id], Self::row_to_shadow).map_err(db_err)?;
+        rows.collect::<rusqlite::Result<Vec<_>>>().map_err(db_err)
+    }
+
+    /// Files of other mods that `mod_id` overwrote.
+    pub fn shadows_by(&self, mod_id: &str) -> Result<Vec<ShadowedFile>> {
+        self.shadows_where("by_owner_id", mod_id)
+    }
+
+    /// Files of `mod_id` that other mods overwrote.
+    pub fn shadows_of(&self, mod_id: &str) -> Result<Vec<ShadowedFile>> {
+        self.shadows_where("owner_id", mod_id)
+    }
+
     // ------------------------------------------------------------------ journal
 
     pub fn begin_transaction(&self, txn_id: &str, emulator_id: &str, label: &str) -> Result<()> {
@@ -767,12 +836,28 @@ impl Database {
         rows.collect::<rusqlite::Result<Vec<_>>>().map_err(db_err)
     }
 
+    /// Marks a transaction finished inside a larger SQLite transaction, so receipts and the
+    /// end of the journal commit atomically.
+    pub fn finish_transaction_tx(tx: &rusqlite::Transaction<'_>, txn_id: &str, state: &str) -> rusqlite::Result<()> {
+        tx.execute("UPDATE transactions SET state = ?2 WHERE txn_id = ?1", params![txn_id, state])?;
+        tx.execute("DELETE FROM journal WHERE txn_id = ?1", [txn_id])?;
+        Ok(())
+    }
+
     pub fn finish_transaction(&self, txn_id: &str, state: &str) -> Result<()> {
         self.with_tx(|tx| {
             tx.execute("UPDATE transactions SET state = ?2 WHERE txn_id = ?1", params![txn_id, state])?;
             tx.execute("DELETE FROM journal WHERE txn_id = ?1", [txn_id])?;
             Ok(())
         })
+    }
+
+    pub fn transaction_state(&self, txn_id: &str) -> Result<Option<String>> {
+        self.conn
+            .lock()
+            .query_row("SELECT state FROM transactions WHERE txn_id = ?1", [txn_id], |r| r.get(0))
+            .optional()
+            .map_err(db_err)
     }
 
     pub fn open_transactions(&self) -> Result<Vec<TransactionRecord>> {

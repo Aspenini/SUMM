@@ -1,7 +1,20 @@
 [package]
 name = "summ-emulators"
+description = "Extensible emulator backends (Eden first)"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 
 [dependencies]
+summ-core.workspace = true
+summ-platform.workspace = true
+summ-storage.workspace = true
+summ-compatibility.workspace = true
+regex.workspace = true
+sha2.workspace = true
+hex.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
