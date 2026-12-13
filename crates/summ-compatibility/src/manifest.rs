@@ -43,6 +43,9 @@ pub struct AssetPin {
     pub asset: String,
     pub size: u64,
     pub sha256: Option<String>,
+    /// Where `sha256` came from when GitHub published no digest for the asset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sha256_source: Option<String>,
     pub published: String,
     pub release_url: String,
     #[serde(default)]

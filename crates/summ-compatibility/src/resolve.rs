@@ -348,11 +348,7 @@ mod tests {
         let r = resolve(&set, &input("13.0.3", OsKind::Windows, SetupMode::Automatic, &[], &[]));
         let arc = r.selections.iter().find(|c| c.framework_id == "arcropolis").unwrap();
         assert_eq!(arc.version, "v4.0.6");
-        // The documented releases for 13.0.3 have no pinned checksum yet: setup must say so
-        // up front instead of failing during installation.
-        if arc.sha256.is_none() {
-            assert!(r.blocking_issues.iter().any(|b| b.contains("no pinned checksum")), "{:?}", r.blocking_issues);
-        }
+        assert!(r.blocking_issues.is_empty(), "{:?}", r.blocking_issues);
         let newer = assess(&set, "arcropolis", "v4.1.4", "13.0.3".parse().unwrap(), "eden", OsKind::Windows);
         assert_eq!(newer.status, SupportStatus::Unknown);
     }
@@ -378,14 +374,26 @@ mod tests {
     }
 
     #[test]
-    fn prefers_pinned_releases_among_documented_ones() {
+    fn prefers_pinned_releases_and_blocks_when_none_is_pinned() {
+        let unpin = |set: &mut ManifestSet, tags: &[&str]| {
+            let arc = set.frameworks.frameworks.iter_mut().find(|f| f.id == "arcropolis").unwrap();
+            for p in arc.assets.iter_mut().filter(|p| tags.contains(&p.tag.as_str())) {
+                p.sha256 = None;
+            }
+        };
+        // The recommended release lost its checksum: automatic mode swaps in the best pinned,
+        // documented one for the same game version.
         let mut set = ManifestSet::bundled().unwrap();
-        // Make one documented 13.0.3 release pinned; automatic mode must pick it.
-        let arc = set.frameworks.frameworks.iter_mut().find(|f| f.id == "arcropolis").unwrap();
-        arc.assets.iter_mut().find(|p| p.tag == "v4.0.4").unwrap().sha256 = Some("ab".repeat(32));
+        unpin(&mut set, &["v4.0.6"]);
         let r = resolve(&set, &input("13.0.3", OsKind::Windows, SetupMode::Automatic, &[], &[]));
         let arc = r.selections.iter().find(|c| c.framework_id == "arcropolis").unwrap();
-        assert_eq!(arc.version, "v4.0.4");
-        assert!(!r.blocking_issues.iter().any(|b| b.contains("ARCropolis")), "{:?}", r.blocking_issues);
+        assert_eq!(arc.version, "v4.0.5");
+        assert!(r.blocking_issues.is_empty(), "{:?}", r.blocking_issues);
+
+        // Nothing documented is pinned: setup says so instead of failing during installation.
+        let mut set = ManifestSet::bundled().unwrap();
+        unpin(&mut set, &["v4.0.6", "v4.0.5", "v4.0.4", "v4.0.3"]);
+        let r = resolve(&set, &input("13.0.3", OsKind::Windows, SetupMode::Automatic, &[], &[]));
+        assert!(r.blocking_issues.iter().any(|b| b.contains("no pinned checksum")), "{:?}", r.blocking_issues);
     }
 }

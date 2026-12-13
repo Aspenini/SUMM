@@ -410,6 +410,7 @@ mod tests {
             asset: def.asset_pattern.trim_start_matches('^').trim_end_matches('$').replace('\\', ""),
             size: std::fs::metadata(path).unwrap().len(),
             sha256: Some(sha256_file(path).unwrap()),
+            sha256_source: None,
             published: "2026-01-01".into(),
             release_url: "https://github.com/x/y".into(),
             prerelease: false,

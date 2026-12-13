@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "revision": 2026121301,
+  "revision": 2026121302,
   "frameworks": [
     {
       "id": "skyline",
@@ -227,46 +227,51 @@
           "tag": "v4.0.6",
           "asset": "release.zip",
           "size": 977133,
-          "sha256": null,
+          "sha256": "31dbd92428a9e4fcb5234dc279c5bcdfe25637ec00954b33a87ce7c79b6eb044",
           "published": "2024-10-14",
           "release_url": "https://github.com/Raytwo/ARCropolis/releases/tag/v4.0.6",
-          "prerelease": false
+          "prerelease": false,
+          "sha256_source": "computed from the asset as served by GitHub on 2026-12-13 (GitHub published no digest for this release)"
         },
         {
           "tag": "v4.0.5",
           "asset": "release.zip",
           "size": 975350,
-          "sha256": null,
+          "sha256": "f9300b721c845db623fb4d3c70256b0d411895ad8afe50e8aea9593ad6334a96",
           "published": "2024-10-12",
           "release_url": "https://github.com/Raytwo/ARCropolis/releases/tag/v4.0.5",
-          "prerelease": false
+          "prerelease": false,
+          "sha256_source": "computed from the asset as served by GitHub on 2026-12-13 (GitHub published no digest for this release)"
         },
         {
           "tag": "v4.0.4",
           "asset": "release.zip",
           "size": 973433,
-          "sha256": null,
+          "sha256": "ae4736dae06dd455d714fcb4ec2ea0413a5be0164b3df71a6010b1169abe880d",
           "published": "2024-10-11",
           "release_url": "https://github.com/Raytwo/ARCropolis/releases/tag/v4.0.4",
-          "prerelease": false
+          "prerelease": false,
+          "sha256_source": "computed from the asset as served by GitHub on 2026-12-13 (GitHub published no digest for this release)"
         },
         {
           "tag": "v4.0.3",
           "asset": "release.zip",
           "size": 1142098,
-          "sha256": null,
+          "sha256": "03475817052685238a10cbe8839440eb8f6b8d821ed12134356276720d428bd6",
           "published": "2024-10-09",
           "release_url": "https://github.com/Raytwo/ARCropolis/releases/tag/v4.0.3",
-          "prerelease": false
+          "prerelease": false,
+          "sha256_source": "computed from the asset as served by GitHub on 2026-12-13 (GitHub published no digest for this release)"
         },
         {
           "tag": "v4.0.2",
           "asset": "release.zip",
           "size": 1098271,
-          "sha256": null,
+          "sha256": "0d44f38d378187d0e9edf9e1cb44c8b338f9ac9b272ae9934228184ca6492afa",
           "published": "2023-08-15",
           "release_url": "https://github.com/Raytwo/ARCropolis/releases/tag/v4.0.2",
-          "prerelease": false
+          "prerelease": false,
+          "sha256_source": "computed from the asset as served by GitHub on 2026-12-13 (GitHub published no digest for this release)"
         }
       ]
     },
@@ -374,46 +379,51 @@
           "tag": "v1.6.2",
           "asset": "libsmashline_plugin.nro",
           "size": 303104,
-          "sha256": null,
+          "sha256": "1b5553f683855b682e1fb65ee908fc2f87621d0b8770f9af1a58065fb2b00494",
           "published": "2025-05-11",
           "release_url": "https://github.com/HDR-Development/smashline/releases/tag/v1.6.2",
-          "prerelease": false
+          "prerelease": false,
+          "sha256_source": "computed from the asset as served by GitHub on 2026-12-13 (GitHub published no digest for this release)"
         },
         {
           "tag": "v1.6.1",
           "asset": "libsmashline_plugin.nro",
           "size": 303104,
-          "sha256": null,
+          "sha256": "1a9d6284e5974fdf81f40baf4e8405caaa65a40d06fd83ba32f26627103c64f8",
           "published": "2025-05-02",
           "release_url": "https://github.com/HDR-Development/smashline/releases/tag/v1.6.1",
-          "prerelease": false
+          "prerelease": false,
+          "sha256_source": "computed from the asset as served by GitHub on 2026-12-13 (GitHub published no digest for this release)"
         },
         {
           "tag": "v1.6.0",
           "asset": "libsmashline_plugin.nro",
           "size": 303104,
-          "sha256": null,
+          "sha256": "0744d271b699d549f6cce20404b8b2b9841287dd929aab1cf8175f59194fc157",
           "published": "2025-04-11",
           "release_url": "https://github.com/HDR-Development/smashline/releases/tag/v1.6.0",
-          "prerelease": false
+          "prerelease": false,
+          "sha256_source": "computed from the asset as served by GitHub on 2026-12-13 (GitHub published no digest for this release)"
         },
         {
           "tag": "v1.5.1",
           "asset": "libsmashline_plugin.nro",
           "size": 299008,
-          "sha256": null,
+          "sha256": "8475d436e4c058f35b5230cfec134fbc29bea504d8b0444eab07b3ebd0d3b431",
           "published": "2024-10-18",
           "release_url": "https://github.com/HDR-Development/smashline/releases/tag/v1.5.1",
-          "prerelease": false
+          "prerelease": false,
+          "sha256_source": "computed from the asset as served by GitHub on 2026-12-13 (GitHub published no digest for this release)"
         },
         {
           "tag": "v1.4.2",
           "asset": "libsmashline_plugin.nro",
           "size": 290816,
-          "sha256": null,
+          "sha256": "0a3590e3ecddfd66d283b57c1d15390cbc3a2edef1dfe1decee14eb4f3f205a5",
           "published": "2024-10-10",
           "release_url": "https://github.com/HDR-Development/smashline/releases/tag/v1.4.2",
-          "prerelease": false
+          "prerelease": false,
+          "sha256_source": "computed from the asset as served by GitHub on 2026-12-13 (GitHub published no digest for this release)"
         }
       ]
     }
