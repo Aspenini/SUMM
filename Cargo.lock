@@ -2004,6 +2004,30 @@ dependencies = [
 [[package]]
 name = "summ-engine"
 version = "0.1.0"
+dependencies = [
+ "parking_lot",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "summ-archives",
+ "summ-compatibility",
+ "summ-core",
+ "summ-database",
+ "summ-downloads",
+ "summ-emulators",
+ "summ-frameworks",
+ "summ-gamebanana",
+ "summ-github",
+ "summ-installer",
+ "summ-platform",
+ "summ-profiles",
+ "summ-storage",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "uuid",
+ "zip",
+]
 
 [[package]]
 name = "summ-ffi"
@@ -2012,6 +2036,20 @@ version = "0.1.0"
 [[package]]
 name = "summ-frameworks"
 version = "0.1.0"
+dependencies = [
+ "hex",
+ "sha2 0.10.9",
+ "summ-archives",
+ "summ-compatibility",
+ "summ-core",
+ "summ-database",
+ "summ-emulators",
+ "summ-installer",
+ "summ-storage",
+ "tempfile",
+ "tracing",
+ "zip",
+]
 
 [[package]]
 name = "summ-gamebanana"
@@ -2082,6 +2120,16 @@ dependencies = [
 [[package]]
 name = "summ-profiles"
 version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "summ-core",
+ "summ-database",
+ "summ-emulators",
+ "summ-installer",
+ "summ-storage",
+ "uuid",
+]
 
 [[package]]
 name = "summ-storage"

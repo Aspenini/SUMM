@@ -1,7 +1,19 @@
 [package]
 name = "summ-profiles"
+description = "Mod profiles, ARCropolis workspace integration, profile import/export"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 
 [dependencies]
+summ-core.workspace = true
+summ-database.workspace = true
+summ-installer.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+summ-storage.workspace = true
+summ-emulators.workspace = true
