@@ -319,8 +319,14 @@ impl SummApp {
     }
 
     pub fn toast(&mut self, level: ToastLevel, text: impl Into<String>) {
+        let text = text.into();
+        // The same failure can arrive twice (task event and call result): show it once.
+        if let Some(existing) = self.toasts.iter_mut().find(|t| t.level == level && t.text == text) {
+            existing.at = Instant::now();
+            return;
+        }
         self.next_toast += 1;
-        self.toasts.push(Toast { id: self.next_toast, level, text: text.into(), at: Instant::now() });
+        self.toasts.push(Toast { id: self.next_toast, level, text, at: Instant::now() });
         if self.toasts.len() > 5 {
             self.toasts.remove(0);
         }
@@ -372,7 +378,9 @@ impl SummApp {
         match e {
             EngineEvent::DownloadChanged { download } => {
                 let finished = download.state == DownloadState::Completed && self.downloads.iter().any(|d| d.id == download.id && d.state != DownloadState::Completed);
-                if finished {
+                // Framework assets are installed by the framework installer itself; only mod
+                // downloads wait for the user in Downloads.
+                if finished && download.gb_mod_id.is_some() {
                     self.toast(ToastLevel::Success, format!("Downloaded {} — install it from Downloads", download.label));
                 }
                 match self.downloads.iter_mut().find(|d| d.id == download.id) {
@@ -655,6 +663,7 @@ impl SummApp {
             col = col.child(
                 h_flex()
                     .id(SharedString::from(format!("toast-{id}")))
+                    .w_full()
                     .p_3()
                     .gap_2()
                     .rounded_md()
@@ -662,7 +671,7 @@ impl SummApp {
                     .text_color(fg)
                     .shadow_md()
                     .text_sm()
-                    .child(div().flex_1().child(toast.text.clone()))
+                    .child(div().flex_1().min_w_0().child(toast.text.clone()))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.toasts.retain(|t| t.id != id);
                         cx.notify();

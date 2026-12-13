@@ -70,6 +70,9 @@ impl Engine {
         if d.state != summ_core::model::DownloadState::Completed {
             return Err(SummError::InvalidInput("the download has not finished".into()));
         }
+        if d.gb_mod_id.is_none() {
+            return Err(SummError::InvalidInput(format!("{} is a framework release; install it from Frameworks", d.label)));
+        }
         let path = d.local_path.clone().ok_or_else(|| SummError::NotFound("downloaded file".into()))?;
         let mut req = InstallRequest::local(&file_stem(&d.file_name));
         req.source_name = Some(d.file_name.clone());

@@ -102,7 +102,14 @@ fn best_release(set: &ManifestSet, def: &FrameworkDef, input: &ResolveInput<'_>)
         .map(|p| (assess(set, &def.id, &p.tag, input.game_version, input.emulator_id, input.os), p))
         .filter(|(a, _)| a.status != SupportStatus::Incompatible && a.status != SupportStatus::Unknown)
         .collect();
-    options.sort_by(|(a, pa), (b, pb)| b.status.rank().cmp(&a.status.rank()).then(pb.published.cmp(&pa.published)));
+    // A release without a pinned checksum cannot be installed, so it only wins when nothing
+    // pinned is documented.
+    options.sort_by(|(a, pa), (b, pb)| {
+        pb.sha256.is_some()
+            .cmp(&pa.sha256.is_some())
+            .then(b.status.rank().cmp(&a.status.rank()))
+            .then(pb.published.cmp(&pa.published))
+    });
     options.into_iter().next().map(|(a, p)| candidate(def, p, a, true))
 }
 
@@ -132,7 +139,20 @@ pub fn resolve(set: &ManifestSet, input: &ResolveInput<'_>) -> ResolvedSetup {
             .find(|r| r.game_version == game_s && r.emulator == input.emulator_id)
         {
             Some(r) => {
-                chosen.extend(r.components.iter().map(|c| (c.framework.clone(), c.version.clone())));
+                for c in &r.components {
+                    // Swap an unpinned recommendation for the best pinned, documented release.
+                    let pinned = set.framework(&c.framework).and_then(|d| d.pin(&c.version)).is_some_and(|p| p.sha256.is_some());
+                    let version = if pinned {
+                        c.version.clone()
+                    } else {
+                        set.framework(&c.framework)
+                            .and_then(|d| best_release(set, d, input))
+                            .filter(|b| b.sha256.is_some())
+                            .map(|b| b.version)
+                            .unwrap_or_else(|| c.version.clone())
+                    };
+                    chosen.push((c.framework.clone(), version));
+                }
                 warnings.extend(r.notes.iter().cloned());
             }
             None => {
@@ -231,7 +251,11 @@ pub fn resolve(set: &ManifestSet, input: &ResolveInput<'_>) -> ResolvedSetup {
             _ => {}
         }
         if pin.sha256.is_none() {
-            warnings.push(format!("{} {tag} has no published checksum; integrity cannot be verified.", def.name));
+            blocking.push(format!(
+                "{} {tag} has no pinned checksum in the compatibility manifest, so SUMM cannot verify it and will not install it. \
+                 Update the manifest (Settings) or choose another release.",
+                def.name
+            ));
         }
         selections.push(candidate(def, pin, a, true));
     }
@@ -324,6 +348,11 @@ mod tests {
         let r = resolve(&set, &input("13.0.3", OsKind::Windows, SetupMode::Automatic, &[], &[]));
         let arc = r.selections.iter().find(|c| c.framework_id == "arcropolis").unwrap();
         assert_eq!(arc.version, "v4.0.6");
+        // The documented releases for 13.0.3 have no pinned checksum yet: setup must say so
+        // up front instead of failing during installation.
+        if arc.sha256.is_none() {
+            assert!(r.blocking_issues.iter().any(|b| b.contains("no pinned checksum")), "{:?}", r.blocking_issues);
+        }
         let newer = assess(&set, "arcropolis", "v4.1.4", "13.0.3".parse().unwrap(), "eden", OsKind::Windows);
         assert_eq!(newer.status, SupportStatus::Unknown);
     }
@@ -346,5 +375,17 @@ mod tests {
         let sel = [FrameworkSelection { framework_id: "ozone".into(), version: "1.1.3".into() }];
         let r = resolve(&set, &input("13.0.5", OsKind::Windows, SetupMode::Advanced, &sel, &[]));
         assert!(r.blocking_issues.iter().any(|b| b.contains("experimental")), "{:?}", r.blocking_issues);
+    }
+
+    #[test]
+    fn prefers_pinned_releases_among_documented_ones() {
+        let mut set = ManifestSet::bundled().unwrap();
+        // Make one documented 13.0.3 release pinned; automatic mode must pick it.
+        let arc = set.frameworks.frameworks.iter_mut().find(|f| f.id == "arcropolis").unwrap();
+        arc.assets.iter_mut().find(|p| p.tag == "v4.0.4").unwrap().sha256 = Some("ab".repeat(32));
+        let r = resolve(&set, &input("13.0.3", OsKind::Windows, SetupMode::Automatic, &[], &[]));
+        let arc = r.selections.iter().find(|c| c.framework_id == "arcropolis").unwrap();
+        assert_eq!(arc.version, "v4.0.4");
+        assert!(!r.blocking_issues.iter().any(|b| b.contains("ARCropolis")), "{:?}", r.blocking_issues);
     }
 }

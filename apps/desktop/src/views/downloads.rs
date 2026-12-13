@@ -61,7 +61,8 @@ impl SummApp {
                         },
                     )));
                 }
-                DownloadState::Completed => {
+                // Framework release assets (no GameBanana source) are installed from Frameworks.
+                DownloadState::Completed if d.gb_mod_id.is_some() => {
                     actions = actions.child(
                         Button::new(("install-dl", i))
                             .small()
@@ -77,7 +78,7 @@ impl SummApp {
                         }));
                     }
                 }
-                DownloadState::Verifying => {}
+                DownloadState::Verifying | DownloadState::Completed => {}
             }
             if !d.state.is_terminal() {
                 actions = actions.child(small_button(SharedString::from(format!("cancel-{i}")), "Cancel").on_click(cx.listener(move |this, _, _, cx| {

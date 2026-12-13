@@ -82,7 +82,8 @@ class DownloadsFragment : Fragment(), Refreshable {
             DownloadState.RUNNING, DownloadState.QUEUED -> actions += CardAction("Pause") { io(bb.root, { engine.pauseDownload(d.id) }) {} }
             DownloadState.PAUSED, DownloadState.FAILED, DownloadState.CANCELLED ->
                 actions += CardAction(if (d.state == DownloadState.PAUSED) "Resume" else "Retry") { io(bb.root, { engine.resumeDownload(d.id) }) {} }
-            DownloadState.COMPLETED -> actions += CardAction(if (installed) "Install again" else "Install", primary = true, enabled = engine.setupState().emulator != null) {
+            // Framework release assets (no GameBanana source) are installed from Frameworks.
+            DownloadState.COMPLETED -> if (d.gbModId != null) actions += CardAction(if (installed) "Install again" else "Install", primary = true, enabled = engine.setupState().emulator != null) {
                 io(bb.root, { engine.planDownload(d.id) }) { plan -> InstallPlanActivity.start(requireContext(), plan) }
             }
             DownloadState.VERIFYING -> {}
