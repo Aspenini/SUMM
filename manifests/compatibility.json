@@ -1,0 +1,706 @@
+{
+  "schema_version": 1,
+  "revision": 2026121301,
+  "generated": "2026-12-13",
+  "game": {
+    "title_id": "01006A800016E000",
+    "gamebanana_id": 6498,
+    "known_versions": [
+      "13.0.0",
+      "13.0.1",
+      "13.0.2",
+      "13.0.3",
+      "13.0.4",
+      "13.0.5"
+    ],
+    "latest": "13.0.5"
+  },
+  "entries": [
+    {
+      "id": "arcropolis-13.0.5",
+      "framework": "arcropolis",
+      "versions": [
+        "v4.1.4",
+        "v4.1.3",
+        "v4.1.2",
+        "v4.1.1",
+        "v4.1.0",
+        "v4.0.10",
+        "v4.0.9"
+      ],
+      "game_versions": [
+        "13.0.5"
+      ],
+      "status": "reported_working",
+      "requires": [
+        {
+          "any_of": [
+            "skyline",
+            "ozone"
+          ]
+        }
+      ],
+      "emulators": [
+        {
+          "id": "eden",
+          "status": "reported_working",
+          "platforms": [
+            "windows",
+            "linux",
+            "macos"
+          ],
+          "notes": [
+            "Eden's user handbook documents installing ARCropolis and Skyline to the emulated SD card."
+          ],
+          "evidence": [
+            "https://git.eden-emu.dev/eden-emu/eden/src/branch/master/docs/user/Mods.md"
+          ]
+        },
+        {
+          "id": "eden",
+          "status": "experimental",
+          "platforms": [
+            "android"
+          ],
+          "notes": [
+            "Same emulator core as desktop; no Android-specific documentation was found."
+          ],
+          "evidence": [
+            "https://git.eden-emu.dev/eden-emu/eden/src/branch/master/docs/user/Mods.md"
+          ]
+        }
+      ],
+      "platforms": [
+        "windows",
+        "linux",
+        "macos",
+        "android"
+      ],
+      "known_issues": [
+        "v4.1.2+ no longer enables newly discovered mods automatically; mods must be enabled in the active workspace (SUMM updates the workspace preset for you).",
+        "v4.1.0 removed opening the mod manager by holding Plus on boot.",
+        "ARCropolis maintainers do not provide emulator support (issue #195)."
+      ],
+      "evidence": [
+        "https://github.com/Raytwo/ARCropolis/releases/tag/v4.0.9",
+        "https://github.com/Raytwo/ARCropolis/releases/tag/v4.1.4"
+      ],
+      "notes": [
+        "v4.0.9 release notes add support for update 13.0.5. ARCropolis checks the running game version and only supports the update it was built for; later releases have not announced support for other updates."
+      ]
+    },
+    {
+      "id": "arcropolis-13.0.4",
+      "framework": "arcropolis",
+      "versions": [
+        "v4.0.8",
+        "v4.0.7"
+      ],
+      "game_versions": [
+        "13.0.4"
+      ],
+      "status": "reported_working",
+      "requires": [
+        {
+          "any_of": [
+            "skyline",
+            "ozone"
+          ]
+        }
+      ],
+      "emulators": [
+        {
+          "id": "eden",
+          "status": "reported_working",
+          "platforms": [
+            "windows",
+            "linux",
+            "macos"
+          ],
+          "notes": [
+            "Eden's user handbook documents installing ARCropolis and Skyline to the emulated SD card."
+          ],
+          "evidence": [
+            "https://git.eden-emu.dev/eden-emu/eden/src/branch/master/docs/user/Mods.md"
+          ]
+        },
+        {
+          "id": "eden",
+          "status": "experimental",
+          "platforms": [
+            "android"
+          ],
+          "notes": [
+            "Same emulator core as desktop; no Android-specific documentation was found."
+          ],
+          "evidence": [
+            "https://git.eden-emu.dev/eden-emu/eden/src/branch/master/docs/user/Mods.md"
+          ]
+        }
+      ],
+      "platforms": [
+        "windows",
+        "linux",
+        "macos",
+        "android"
+      ],
+      "known_issues": [
+        "ARCropolis maintainers do not provide emulator support (issue #195)."
+      ],
+      "evidence": [
+        "https://github.com/Raytwo/ARCropolis/releases/tag/v4.0.7",
+        "https://github.com/Raytwo/ARCropolis/releases/tag/v4.0.8"
+      ],
+      "notes": [
+        "v4.0.7 release notes add support for update 13.0.4."
+      ]
+    },
+    {
+      "id": "arcropolis-13.0.3",
+      "framework": "arcropolis",
+      "versions": [
+        "v4.0.6",
+        "v4.0.5",
+        "v4.0.4",
+        "v4.0.3"
+      ],
+      "game_versions": [
+        "13.0.3"
+      ],
+      "status": "reported_working",
+      "requires": [
+        {
+          "any_of": [
+            "skyline",
+            "ozone"
+          ]
+        }
+      ],
+      "emulators": [
+        {
+          "id": "eden",
+          "status": "reported_working",
+          "platforms": [
+            "windows",
+            "linux",
+            "macos"
+          ],
+          "notes": [
+            "Eden's user handbook documents installing ARCropolis and Skyline to the emulated SD card."
+          ],
+          "evidence": [
+            "https://git.eden-emu.dev/eden-emu/eden/src/branch/master/docs/user/Mods.md"
+          ]
+        },
+        {
+          "id": "eden",
+          "status": "experimental",
+          "platforms": [
+            "android"
+          ],
+          "notes": [
+            "Same emulator core as desktop; no Android-specific documentation was found."
+          ],
+          "evidence": [
+            "https://git.eden-emu.dev/eden-emu/eden/src/branch/master/docs/user/Mods.md"
+          ]
+        }
+      ],
+      "platforms": [
+        "windows",
+        "linux",
+        "macos",
+        "android"
+      ],
+      "known_issues": [
+        "ARCropolis maintainers do not provide emulator support (issue #195)."
+      ],
+      "evidence": [
+        "https://github.com/Raytwo/ARCropolis/releases/tag/v4.0.3"
+      ],
+      "notes": [
+        "v4.0.3 release notes add support for update 13.0.3."
+      ]
+    },
+    {
+      "id": "arcropolis-13.0.2",
+      "framework": "arcropolis",
+      "versions": [
+        "v4.0.2"
+      ],
+      "game_versions": [
+        "13.0.2"
+      ],
+      "status": "reported_working",
+      "requires": [
+        {
+          "any_of": [
+            "skyline",
+            "ozone"
+          ]
+        }
+      ],
+      "emulators": [
+        {
+          "id": "eden",
+          "status": "reported_working",
+          "platforms": [
+            "windows",
+            "linux",
+            "macos"
+          ],
+          "notes": [
+            "Eden's user handbook documents installing ARCropolis and Skyline to the emulated SD card."
+          ],
+          "evidence": [
+            "https://git.eden-emu.dev/eden-emu/eden/src/branch/master/docs/user/Mods.md"
+          ]
+        },
+        {
+          "id": "eden",
+          "status": "experimental",
+          "platforms": [
+            "android"
+          ],
+          "notes": [
+            "Same emulator core as desktop; no Android-specific documentation was found."
+          ],
+          "evidence": [
+            "https://git.eden-emu.dev/eden-emu/eden/src/branch/master/docs/user/Mods.md"
+          ]
+        }
+      ],
+      "platforms": [
+        "windows",
+        "linux",
+        "macos",
+        "android"
+      ],
+      "known_issues": [],
+      "evidence": [
+        "https://github.com/Raytwo/ARCropolis/releases/tag/v4.0.2"
+      ],
+      "notes": [
+        "v4.0.2 release notes add support for update 13.0.2."
+      ]
+    },
+    {
+      "id": "skyline-beta",
+      "framework": "skyline",
+      "versions": [
+        "beta"
+      ],
+      "game_versions": [
+        "13.0.5",
+        "13.0.4"
+      ],
+      "status": "reported_working",
+      "requires": [],
+      "emulators": [
+        {
+          "id": "eden",
+          "status": "reported_working",
+          "platforms": [
+            "windows",
+            "linux",
+            "macos"
+          ],
+          "notes": [
+            "Eden's user handbook documents installing ARCropolis and Skyline to the emulated SD card."
+          ],
+          "evidence": [
+            "https://git.eden-emu.dev/eden-emu/eden/src/branch/master/docs/user/Mods.md"
+          ]
+        },
+        {
+          "id": "eden",
+          "status": "experimental",
+          "platforms": [
+            "android"
+          ],
+          "notes": [
+            "Same emulator core as desktop; no Android-specific documentation was found."
+          ],
+          "evidence": [
+            "https://git.eden-emu.dev/eden-emu/eden/src/branch/master/docs/user/Mods.md"
+          ]
+        }
+      ],
+      "platforms": [
+        "windows",
+        "linux",
+        "macos",
+        "android"
+      ],
+      "known_issues": [
+        "The 'beta' asset can be replaced upstream; SUMM refuses it if its checksum no longer matches this manifest until the manifest is updated."
+      ],
+      "evidence": [
+        "https://github.com/skyline-dev/skyline/releases/tag/beta",
+        "https://github.com/Raytwo/ARCropolis/releases/tag/v4.0.8",
+        "https://git.eden-emu.dev/eden-emu/eden/src/branch/master/docs/user/Mods.md"
+      ],
+      "notes": [
+        "Skyline publishes a single rolling 'beta' release. ARCropolis v4.0.8 notes recommend the latest Skyline build; Eden's handbook documents Skyline."
+      ]
+    },
+    {
+      "id": "skyline-beta-13.0.3",
+      "framework": "skyline",
+      "versions": [
+        "beta"
+      ],
+      "game_versions": [
+        "13.0.3",
+        "13.0.2"
+      ],
+      "status": "experimental",
+      "requires": [],
+      "emulators": [
+        {
+          "id": "eden",
+          "status": "experimental",
+          "platforms": [
+            "windows",
+            "linux",
+            "macos",
+            "android"
+          ],
+          "notes": [
+            "No Eden-specific documentation or reports were found for this component."
+          ],
+          "evidence": []
+        }
+      ],
+      "platforms": [
+        "windows",
+        "linux",
+        "macos",
+        "android"
+      ],
+      "known_issues": [],
+      "evidence": [
+        "https://github.com/skyline-dev/skyline/releases/tag/beta"
+      ],
+      "notes": [
+        "The current Skyline build was published after these game updates; no documentation confirms it with them."
+      ]
+    },
+    {
+      "id": "ozone-13.0.5",
+      "framework": "ozone",
+      "versions": [
+        "1.1.3",
+        "1.1.2",
+        "1.1.1",
+        "1.1.0",
+        "1.0.0"
+      ],
+      "game_versions": [
+        "13.0.5"
+      ],
+      "status": "reported_working",
+      "requires": [],
+      "emulators": [
+        {
+          "id": "eden",
+          "status": "experimental",
+          "platforms": [
+            "windows",
+            "linux",
+            "macos",
+            "android"
+          ],
+          "notes": [
+            "No Eden-specific documentation or reports were found for this component."
+          ],
+          "evidence": []
+        }
+      ],
+      "platforms": [
+        "windows",
+        "linux",
+        "macos",
+        "android"
+      ],
+      "known_issues": [
+        "No Eden documentation covers Ozone. A Ryujinx report (ARCropolis issue #670) shows a mod panicking with both Ozone 1.1.3 and Skyline, so the crash was not loader specific."
+      ],
+      "evidence": [
+        "https://github.com/WuBoytH/ozone",
+        "https://github.com/Raytwo/ARCropolis/releases/tag/v4.1.4",
+        "https://github.com/HDR-Development/smashline/releases/tag/v2.0.0"
+      ],
+      "notes": [
+        "Ozone was released for the current game update; ARCropolis release notes direct users to it and Smashline 2.x requires it."
+      ]
+    },
+    {
+      "id": "smashline-2-13.0.5",
+      "framework": "smashline",
+      "versions": [
+        "v2.0.1",
+        "v2.0.0"
+      ],
+      "game_versions": [
+        "13.0.5"
+      ],
+      "status": "reported_working",
+      "requires": [
+        {
+          "any_of": [
+            "ozone"
+          ]
+        }
+      ],
+      "emulators": [
+        {
+          "id": "eden",
+          "status": "experimental",
+          "platforms": [
+            "windows",
+            "linux",
+            "macos",
+            "android"
+          ],
+          "notes": [
+            "No Eden-specific documentation or reports were found for this component."
+          ],
+          "evidence": []
+        }
+      ],
+      "platforms": [
+        "windows",
+        "linux",
+        "macos",
+        "android"
+      ],
+      "known_issues": [],
+      "evidence": [
+        "https://github.com/HDR-Development/smashline/releases/tag/v2.0.0",
+        "https://github.com/HDR-Development/smashline/releases/tag/v2.0.1"
+      ],
+      "notes": [
+        "Smashline 2.0.0 requires Ozone. Movesets built for 1.x may not be compatible."
+      ]
+    },
+    {
+      "id": "smashline-1.6-13.0.5",
+      "framework": "smashline",
+      "versions": [
+        "v1.6.8",
+        "v1.6.7"
+      ],
+      "game_versions": [
+        "13.0.5"
+      ],
+      "status": "reported_working",
+      "requires": [
+        {
+          "any_of": [
+            "skyline",
+            "ozone"
+          ]
+        }
+      ],
+      "emulators": [
+        {
+          "id": "eden",
+          "status": "experimental",
+          "platforms": [
+            "windows",
+            "linux",
+            "macos",
+            "android"
+          ],
+          "notes": [
+            "No Eden-specific documentation or reports were found for this component."
+          ],
+          "evidence": []
+        }
+      ],
+      "platforms": [
+        "windows",
+        "linux",
+        "macos",
+        "android"
+      ],
+      "known_issues": [],
+      "evidence": [
+        "https://github.com/HDR-Development/smashline/releases/tag/v1.6.7"
+      ],
+      "notes": [
+        "v1.6.7: 'This release ONLY runs on SSBU version 13.0.5.'"
+      ]
+    },
+    {
+      "id": "smashline-13.0.4",
+      "framework": "smashline",
+      "versions": [
+        "v1.6.6",
+        "v1.6.5",
+        "v1.6.4",
+        "v1.6.3"
+      ],
+      "game_versions": [
+        "13.0.4"
+      ],
+      "status": "reported_working",
+      "requires": [
+        {
+          "any_of": [
+            "skyline",
+            "ozone"
+          ]
+        }
+      ],
+      "emulators": [
+        {
+          "id": "eden",
+          "status": "experimental",
+          "platforms": [
+            "windows",
+            "linux",
+            "macos",
+            "android"
+          ],
+          "notes": [
+            "No Eden-specific documentation or reports were found for this component."
+          ],
+          "evidence": []
+        }
+      ],
+      "platforms": [
+        "windows",
+        "linux",
+        "macos",
+        "android"
+      ],
+      "known_issues": [],
+      "evidence": [
+        "https://github.com/HDR-Development/smashline/releases/tag/v1.6.3"
+      ],
+      "notes": [
+        "v1.6.3 release notes add 13.0.4 support. v1.6.6 fixes a vtable relocation check on Ryujinx."
+      ]
+    },
+    {
+      "id": "smashline-13.0.3",
+      "framework": "smashline",
+      "versions": [
+        "v1.6.2",
+        "v1.6.1",
+        "v1.6.0",
+        "v1.5.1",
+        "v1.4.2"
+      ],
+      "game_versions": [
+        "13.0.3"
+      ],
+      "status": "reported_working",
+      "requires": [
+        {
+          "any_of": [
+            "skyline",
+            "ozone"
+          ]
+        }
+      ],
+      "emulators": [
+        {
+          "id": "eden",
+          "status": "experimental",
+          "platforms": [
+            "windows",
+            "linux",
+            "macos",
+            "android"
+          ],
+          "notes": [
+            "No Eden-specific documentation or reports were found for this component."
+          ],
+          "evidence": []
+        }
+      ],
+      "platforms": [
+        "windows",
+        "linux",
+        "macos",
+        "android"
+      ],
+      "known_issues": [],
+      "evidence": [
+        "https://github.com/HDR-Development/smashline/releases/tag/v1.4.2"
+      ],
+      "notes": [
+        "v1.4.2 release notes add 13.0.3 support; later releases until v1.6.3 (13.0.4) did not announce a new game update."
+      ]
+    }
+  ],
+  "recommendations": [
+    {
+      "game_version": "13.0.5",
+      "emulator": "eden",
+      "components": [
+        {
+          "framework": "skyline",
+          "version": "beta"
+        },
+        {
+          "framework": "arcropolis",
+          "version": "v4.1.4"
+        }
+      ],
+      "notes": [
+        "Skyline is chosen over Ozone because Eden's handbook documents it. Choose Ozone in advanced mode if you need Smashline 2.x."
+      ]
+    },
+    {
+      "game_version": "13.0.4",
+      "emulator": "eden",
+      "components": [
+        {
+          "framework": "skyline",
+          "version": "beta"
+        },
+        {
+          "framework": "arcropolis",
+          "version": "v4.0.8"
+        }
+      ],
+      "notes": []
+    },
+    {
+      "game_version": "13.0.3",
+      "emulator": "eden",
+      "components": [
+        {
+          "framework": "skyline",
+          "version": "beta"
+        },
+        {
+          "framework": "arcropolis",
+          "version": "v4.0.6"
+        }
+      ],
+      "notes": [
+        "Updating Smash Ultimate to 13.0.5 gives access to current framework and mod releases."
+      ]
+    },
+    {
+      "game_version": "13.0.2",
+      "emulator": "eden",
+      "components": [
+        {
+          "framework": "skyline",
+          "version": "beta"
+        },
+        {
+          "framework": "arcropolis",
+          "version": "v4.0.2"
+        }
+      ],
+      "notes": []
+    }
+  ]
+}

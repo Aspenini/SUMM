@@ -1,0 +1,98 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/summ-core",
+    "crates/summ-platform",
+    "crates/summ-storage",
+    "crates/summ-archives",
+    "crates/summ-database",
+    "crates/summ-compatibility",
+    "crates/summ-github",
+    "crates/summ-gamebanana",
+    "crates/summ-downloads",
+    "crates/summ-emulators",
+    "crates/summ-installer",
+    "crates/summ-frameworks",
+    "crates/summ-profiles",
+    "crates/summ-engine",
+    "crates/summ-ffi",
+    "apps/desktop",
+    "tests",
+]
+default-members = [
+    "crates/summ-core",
+    "crates/summ-platform",
+    "crates/summ-storage",
+    "crates/summ-archives",
+    "crates/summ-database",
+    "crates/summ-compatibility",
+    "crates/summ-github",
+    "crates/summ-gamebanana",
+    "crates/summ-downloads",
+    "crates/summ-emulators",
+    "crates/summ-installer",
+    "crates/summ-frameworks",
+    "crates/summ-profiles",
+    "crates/summ-engine",
+    "crates/summ-ffi",
+    "tests",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+license = "GPL-3.0-or-later"
+repository = "https://github.com/smash-ultimate-mod-manager/smash-ultimate-mod-manager"
+authors = ["SUMM contributors"]
+
+[workspace.dependencies]
+summ-core = { path = "crates/summ-core" }
+summ-platform = { path = "crates/summ-platform" }
+summ-storage = { path = "crates/summ-storage" }
+summ-archives = { path = "crates/summ-archives" }
+summ-database = { path = "crates/summ-database" }
+summ-compatibility = { path = "crates/summ-compatibility" }
+summ-github = { path = "crates/summ-github" }
+summ-gamebanana = { path = "crates/summ-gamebanana" }
+summ-downloads = { path = "crates/summ-downloads" }
+summ-emulators = { path = "crates/summ-emulators" }
+summ-installer = { path = "crates/summ-installer" }
+summ-frameworks = { path = "crates/summ-frameworks" }
+summ-profiles = { path = "crates/summ-profiles" }
+summ-engine = { path = "crates/summ-engine" }
+
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "fs", "io-util"] }
+tokio-util = "0.7"
+futures = "0.3"
+reqwest = { version = "0.12.28", default-features = false, features = ["rustls-tls", "json", "stream", "gzip", "http2", "charset"] }
+rusqlite = { version = "0.38", features = ["bundled"] }
+zip = { version = "9.6", default-features = false, features = ["deflate", "deflate64", "lzma", "xz", "time"] }
+sevenz-rust2 = { version = "0.28", default-features = false }
+unrar = "0.5"
+sha2 = "0.10"
+md-5 = "0.10"
+crc32fast = "1.4"
+hex = "0.4"
+semver = { version = "1", features = ["serde"] }
+regex = "1"
+url = "2"
+uuid = { version = "1", features = ["v4", "serde"] }
+time = { version = "0.3", features = ["formatting", "macros"] }
+tempfile = "3"
+parking_lot = "0.12"
+scraper = "0.29"
+uniffi = "0.32"
+
+[profile.release]
+lto = "thin"
+codegen-units = 4
+strip = "debuginfo"
+
+[profile.dev.package."*"]
+opt-level = 1

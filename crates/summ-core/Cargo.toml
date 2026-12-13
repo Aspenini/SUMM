@@ -1,0 +1,20 @@
+[package]
+name = "summ-core"
+description = "Shared data models, errors, and primitives for Smash Ultimate Mod Manager"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[features]
+default = []
+# Derives UniFFI traits on the shared models so the Android frontend uses the exact same types.
+uniffi = ["dep:uniffi"]
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+semver.workspace = true
+crc32fast.workspace = true
+uniffi = { workspace = true, optional = true }

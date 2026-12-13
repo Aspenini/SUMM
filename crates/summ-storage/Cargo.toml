@@ -1,0 +1,18 @@
+[package]
+name = "summ-storage"
+description = "Abstract storage layer (native filesystem, Android content URIs via callbacks)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+summ-core.workspace = true
+sha2.workspace = true
+hex.workspace = true
+parking_lot.workspace = true
+tracing.workspace = true
+fs4 = "1"
+
+[dev-dependencies]
+tempfile.workspace = true

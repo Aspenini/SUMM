@@ -1,0 +1,25 @@
+[package]
+name = "summ-archives"
+description = "Safe inspection and extraction of mod archives (ZIP, 7z, RAR, directories)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[features]
+default = ["rar"]
+# RAR support uses the unrar C++ library (freeware licence); it can be disabled for targets
+# where building it is not possible.
+rar = ["dep:unrar"]
+
+[dependencies]
+summ-core.workspace = true
+zip.workspace = true
+sevenz-rust2 = { workspace = true, features = ["ppmd", "deflate", "bzip2"] }
+unrar = { workspace = true, optional = true }
+tracing.workspace = true
+walkdir = "2"
+
+[dev-dependencies]
+tempfile.workspace = true
+zip = { workspace = true, features = ["deflate"] }

@@ -1,0 +1,112 @@
+{
+  "schema_version": 1,
+  "revision": 2026121301,
+  "emulators": [
+    {
+      "id": "eden",
+      "name": "Eden",
+      "homepage": "https://eden-emu.dev",
+      "source": "https://git.eden-emu.dev/eden-emu/eden",
+      "docs": "https://git.eden-emu.dev/eden-emu/eden/src/branch/master/docs/user/Mods.md",
+      "desktop": {
+        "data_dir_name": "eden",
+        "portable_dir_name": "user",
+        "executables": {
+          "windows": [
+            "eden.exe"
+          ],
+          "linux": [
+            "eden",
+            "Eden.AppImage",
+            "eden.AppImage"
+          ],
+          "macos": [
+            "Eden.app/Contents/MacOS/eden"
+          ]
+        },
+        "config_file": "qt-config.ini",
+        "log_file": "log/eden_log.txt",
+        "game_list_cache": "cache/game_list",
+        "legacy_data_dirs": [
+          "yuzu",
+          "suyu",
+          "citron",
+          "sudachi"
+        ],
+        "source_refs": [
+          "src/common/fs/path_util.cpp",
+          "src/common/fs/fs_paths.h",
+          "src/core/hle/service/filesystem/filesystem.cpp"
+        ]
+      },
+      "android": {
+        "packages": [
+          {
+            "package": "dev.eden.eden_emulator",
+            "variant": "standard"
+          },
+          {
+            "package": "dev.eden.eden_emulator.nightly",
+            "variant": "standard nightly"
+          },
+          {
+            "package": "dev.legacy.eden_emulator",
+            "variant": "legacy"
+          },
+          {
+            "package": "dev.legacy.eden_emulator.nightly",
+            "variant": "legacy nightly"
+          },
+          {
+            "package": "com.miHoYo.Yuanshen",
+            "variant": "optimized (package name spoofed by Eden for GPU driver profiles)"
+          },
+          {
+            "package": "com.miHoYo.Yuanshen.nightly",
+            "variant": "optimized nightly"
+          }
+        ],
+        "documents_provider_suffix": ".user",
+        "documents_root_id": "root",
+        "sdmc_subpath": "sdmc",
+        "source_refs": [
+          "src/android/app/src/main/AndroidManifest.xml",
+          "src/android/app/src/main/java/org/yuzu/yuzu_emu/features/DocumentProvider.kt",
+          "src/android/app/build.gradle.kts"
+        ]
+      },
+      "mod_paths": {
+        "sdmc_contents": "atmosphere/contents",
+        "arc_mods": "ultimate/mods"
+      },
+      "setup_instructions": {
+        "windows": [
+          "Install Eden and launch Smash Ultimate once so Eden creates its data folders.",
+          "If you use a portable build, the data lives in the 'user' folder next to eden.exe; select that folder if it is not detected."
+        ],
+        "linux": [
+          "Eden stores data in $XDG_DATA_HOME/eden (normally ~/.local/share/eden).",
+          "For portable AppImage setups with a 'user' folder, select that folder manually.",
+          "On Steam Deck, run SUMM from Desktop Mode or add it to Steam as a non-Steam game."
+        ],
+        "macos": [
+          "Eden builds for macOS use ~/.local/share/eden unless XDG_DATA_HOME is set (from Eden's path_util.cpp)."
+        ],
+        "android": [
+          "Open Eden once so it creates its storage.",
+          "In SUMM, choose 'Grant access' and pick 'Eden' from the file picker's side menu, then 'Use this folder'.",
+          "SUMM reaches Eden's data through Eden's own Documents provider; no root, Shizuku or ADB is needed."
+        ]
+      },
+      "limitations": {
+        "android": [
+          "Android blocks direct access to Android/data folders of other apps; access works only through Eden's Documents provider.",
+          "Eden's Android build has no setting for a custom SD card folder, so Eden's provider is the supported path."
+        ],
+        "all": [
+          "SUMM validates installed files; it cannot confirm that frameworks run inside the emulator. Launch the game and look for the ARCropolis version on the title screen."
+        ]
+      }
+    }
+  ]
+}
