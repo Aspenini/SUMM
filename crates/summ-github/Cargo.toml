@@ -1,7 +1,20 @@
 [package]
 name = "summ-github"
+description = "Cached HTTP utilities and the GitHub releases client"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 
 [dependencies]
+summ-core.workspace = true
+summ-database.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+regex.workspace = true
+url.workspace = true
+
+[dev-dependencies]
+tokio.workspace = true

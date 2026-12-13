@@ -1,7 +1,22 @@
 [package]
 name = "summ-gamebanana"
+description = "Native GameBanana (apiv11) client for Super Smash Bros. Ultimate mods"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 
 [dependencies]
+summ-core.workspace = true
+summ-database.workspace = true
+summ-github.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+scraper.workspace = true
+url.workspace = true
+sha2.workspace = true
+hex.workspace = true
+tracing.workspace = true
+tokio.workspace = true
+ego-tree = "0.11"

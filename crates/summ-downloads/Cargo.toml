@@ -1,7 +1,27 @@
 [package]
 name = "summ-downloads"
+description = "Download manager: concurrency, resume, retry, verification and history"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 
 [dependencies]
+summ-core.workspace = true
+summ-database.workspace = true
+summ-github.workspace = true
+reqwest.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+md-5.workspace = true
+hex.workspace = true
+uuid.workspace = true
+url.workspace = true
+parking_lot.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
