@@ -35,7 +35,7 @@ impl AppPaths {
     }
 
     /// Standard per-user locations on desktop operating systems.
-    /// A `SUMM_PORTABLE` directory next to the executable takes priority, mirroring the
+    /// A `summ-data` directory next to the executable takes priority (portable mode), mirroring the
     /// portable-mode convention of the emulators SUMM manages.
     #[cfg(not(target_os = "android"))]
     pub fn for_desktop() -> Result<Self> {

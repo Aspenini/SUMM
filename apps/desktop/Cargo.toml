@@ -1,8 +1,23 @@
 [package]
 name = "summ-desktop"
+description = "SUMM desktop frontend (GPUI)"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
-publish = false
+
+[[bin]]
+name = "summ"
+path = "src/main.rs"
 
 [dependencies]
+summ-engine.workspace = true
+gpui = "0.2.2"
+gpui-component = "0.5.1"
+gilrs = "0.11.2"
+anyhow = "1"
+tracing.workspace = true
+tracing-subscriber.workspace = true
+parking_lot.workspace = true
+serde_json.workspace = true
+futures = "0.3"
