@@ -11,7 +11,7 @@ name = "summ"
 path = "src/main.rs"
 
 [dependencies]
-summ-engine.workspace = true
+summ-engine = { workspace = true, features = ["rar"] }
 gpui = "0.2.2"
 gpui-component = "0.5.1"
 gilrs = "0.11.2"

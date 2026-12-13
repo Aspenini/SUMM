@@ -186,8 +186,9 @@ impl Engine {
         SetupState { completed, emulator, game_version: gv, game_version_source: src, storage_ok: ok, storage_message: msg }
     }
 
+    /// Marks the setup wizard as done (finished or skipped). Screens that need an emulator
+    /// ask for one on their own.
     pub fn complete_setup(&self) -> Result<()> {
-        self.active()?;
         self.db.set_value(SETUP_DONE_KEY, "1")
     }
 

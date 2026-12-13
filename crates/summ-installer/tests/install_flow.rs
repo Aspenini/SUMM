@@ -175,3 +175,22 @@ fn arc_asset_conflicts_are_reported() {
     assert_eq!(all.len(), 1);
     assert_eq!(all[0].mods.len(), 2);
 }
+
+#[test]
+fn uninstall_keeps_files_changed_after_install() {
+    let s = MemoryStorage::new();
+    let db = Database::open_in_memory().unwrap();
+    let layout = ModLayout::standard();
+    let ctx = InstallContext { storage: &s, db: &db, emulator_id: "emu", layout: &layout };
+    let tree = MapTree::new(&[("Edited/fighter/a.bin", "aaaa"), ("Edited/fighter/b.bin", "bbbb")]);
+    let id = install(ctx, "Edited", &tree, false).unwrap();
+    // Same size, different content: only a hash comparison catches it.
+    ops::write_bytes(&s, &p("ultimate/mods/Edited/fighter/b.bin"), b"BBBB").unwrap();
+
+    let warnings = library::uninstall(ctx, &id).unwrap();
+    assert!(!ops::exists(&s, &p("ultimate/mods/Edited")).unwrap());
+    let kept = format!(".summ/kept/Edited-{}/ultimate/mods/Edited/fighter/b.bin", &id[..8]);
+    assert_eq!(read(&s, &kept), "BBBB");
+    assert!(!ops::exists(&s, &p(&format!(".summ/kept/Edited-{}/ultimate/mods/Edited/fighter/a.bin", &id[..8]))).unwrap());
+    assert!(warnings.iter().any(|w| w.contains("1 file(s) had been changed")), "{warnings:?}");
+}

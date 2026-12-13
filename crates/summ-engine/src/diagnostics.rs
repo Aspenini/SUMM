@@ -188,7 +188,15 @@ impl Engine {
         self.finish(items)
     }
 
-    fn finish(&self, items: Vec<DiagItem>) -> DiagnosticsReport {
+    fn finish(&self, mut items: Vec<DiagItem>) -> DiagnosticsReport {
+        // Keep each category together, in order of first appearance (stable within one).
+        let mut order: Vec<String> = Vec::new();
+        for i in &items {
+            if !order.contains(&i.category) {
+                order.push(i.category.clone());
+            }
+        }
+        items.sort_by_key(|i| order.iter().position(|c| *c == i.category));
         DiagnosticsReport {
             generated_at: now_unix(),
             items,

@@ -6,6 +6,12 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 
+[features]
+default = ["rar"]
+# RAR extraction (unrar C++ library). The Android library is built without it because the
+# unrar build script cannot cross-compile from a Windows host.
+rar = ["summ-archives/rar"]
+
 [dependencies]
 summ-core.workspace = true
 summ-platform.workspace = true

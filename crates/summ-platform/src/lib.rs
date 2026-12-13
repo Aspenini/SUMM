@@ -118,7 +118,7 @@ impl HostEnv {
         #[cfg(not(target_os = "android"))]
         let home = dirs::home_dir();
         #[cfg(target_os = "android")]
-        let home = None;
+        let home: Option<PathBuf> = None;
         if let Some(h) = &home {
             search_dirs.push(h.join("Applications"));
             search_dirs.push(h.join(".local/bin"));

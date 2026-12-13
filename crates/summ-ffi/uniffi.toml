@@ -1,0 +1,4 @@
+[bindings.kotlin]
+package_name = "dev.summ.engine"
+android = true
+android_cleaner = true

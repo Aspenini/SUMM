@@ -34,7 +34,9 @@ pub use summ_core;
 pub use summ_emulators::AndroidTarget;
 pub use summ_gamebanana::IndexSort;
 pub use summ_installer::{UnmanagedItem, UnmanagedKind};
-pub use summ_platform::{AppPaths, HostEnv, open_external};
+pub use summ_platform::{AppPaths, HostEnv};
+#[cfg(not(target_os = "android"))]
+pub use summ_platform::open_external;
 pub use summ_storage;
 
 /// Receives engine events (download progress, task progress, library changes).

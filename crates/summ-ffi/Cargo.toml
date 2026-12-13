@@ -1,7 +1,31 @@
 [package]
 name = "summ-ffi"
+description = "UniFFI bindings of the SUMM engine for the Android app"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+[lib]
+crate-type = ["cdylib", "lib"]
+name = "summ_ffi"
+
 [dependencies]
+summ-core = { workspace = true, features = ["uniffi"] }
+summ-storage.workspace = true
+summ-engine.workspace = true
+uniffi.workspace = true
+tracing.workspace = true
+parking_lot.workspace = true
+
+thiserror.workspace = true
+
+[[bin]]
+name = "uniffi-bindgen"
+path = "src/bin/uniffi-bindgen.rs"
+required-features = ["bindgen"]
+
+[features]
+bindgen = ["uniffi/cli"]
+
+[target.'cfg(target_os = "android")'.dependencies]
+tracing-subscriber.workspace = true

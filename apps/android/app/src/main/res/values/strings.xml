@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">SUMM</string>
+    <string name="nav_discover">Discover</string>
+    <string name="nav_mods">Mods</string>
+    <string name="nav_downloads">Downloads</string>
+    <string name="nav_frameworks">Frameworks</string>
+    <string name="nav_more">More</string>
+    <string name="search_hint">Search GameBanana</string>
+    <string name="filter_hint">Filter installed mods</string>
+    <string name="no_emulator">Choose an emulator in Emulator Setup first.</string>
+    <string name="downloads_channel">Downloads</string>
+</resources>

@@ -271,10 +271,25 @@ pub fn uninstall(ctx: InstallContext<'_>, id: &str) -> Result<Vec<String>> {
     let mut warnings = Vec::new();
     let mut txn = Txn::begin(ctx, &format!("Uninstall {}", m.name))?;
 
+    let kept_root = StoragePath::parse(crate::KEPT_DIR)?.join(&format!("{}-{}", sanitize_component(&m.name), &id[..id.len().min(8)]))?;
+    let mut kept = 0usize;
     for f in &files {
         let loc = location(&ctx, f)?;
         match ctx.storage.metadata(&loc)? {
-            Some(meta) if meta.is_file() => txn.backup(&loc)?,
+            Some(meta) if meta.is_file() => {
+                // A file changed since installation may hold the user's own edits: keep it.
+                let changed = meta.size != f.size || ops::sha256(ctx.storage, &loc)? != f.sha256;
+                if changed {
+                    let dest = kept_root.join(&f.path)?;
+                    if ops::exists(ctx.storage, &dest)? {
+                        txn.backup(&dest)?;
+                    }
+                    txn.move_to(&loc, &dest)?;
+                    kept += 1;
+                } else {
+                    txn.backup(&loc)?;
+                }
+            }
             Some(_) => warnings.push(format!("{loc} is not a file; left in place")),
             None => {}
         }
@@ -333,6 +348,10 @@ pub fn uninstall(ctx: InstallContext<'_>, id: &str) -> Result<Vec<String>> {
             },
             sh,
         ));
+    }
+
+    if kept > 0 {
+        warnings.push(format!("{kept} file(s) had been changed since installation and were kept in {kept_root} instead of being deleted"));
     }
 
     let folders = arc_folders_of(&ctx, &files);
@@ -568,4 +587,14 @@ pub fn adopt(ctx: InstallContext<'_>, path: &str, name: Option<&str>) -> Result<
         Ok(())
     })?;
     Ok(id)
+}
+
+/// A file-name-safe version of a display name.
+fn sanitize_component(name: &str) -> String {
+    let s: String = name
+        .chars()
+        .map(|c| if c.is_alphanumeric() || matches!(c, ' ' | '-' | '_' | '.' | '(' | ')') { c } else { '_' })
+        .collect();
+    let s = s.trim().trim_matches('.').to_string();
+    if s.is_empty() { "mod".into() } else { s.chars().take(60).collect() }
 }

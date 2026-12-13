@@ -29,6 +29,9 @@ pub use txn::{Txn, recover};
 
 /// Directory for unmanaged files the user agreed to replace.
 pub const REPLACED_DIR: &str = ".summ/replaced";
+/// Directory for files of an uninstalled mod that had been changed after installation;
+/// they are kept here instead of being deleted.
+pub const KEPT_DIR: &str = ".summ/kept";
 /// Directory for mod files that another mod overwrote.
 pub const SHADOW_DIR: &str = ".summ/shadowed";
 /// Root of SUMM's own data on the SD card.
