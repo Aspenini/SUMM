@@ -1,10 +1,12 @@
 [package]
 name = "summ-desktop"
-description = "SUMM desktop frontend (GPUI)"
+description = "SUMM desktop frontend (Slint)"
 version.workspace = true
 edition.workspace = true
-rust-version.workspace = true
+# Slint 1.19 needs Rust 1.95.
+rust-version = "1.95"
 license.workspace = true
+build = "build.rs"
 
 [[bin]]
 name = "summ"
@@ -12,12 +14,17 @@ path = "src/main.rs"
 
 [dependencies]
 summ-engine = { workspace = true, features = ["rar"] }
-gpui = "0.2.2"
-gpui-component = "0.5.1"
+slint = { version = "1.19.1", default-features = false, features = ["std", "backend-default", "renderer-femtovg", "renderer-software", "accessibility", "compat-1-2"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif"] }
+rfd = "0.18"
+arboard = { version = "3.7", default-features = false }
 gilrs = "0.11.2"
-anyhow = "1"
 tracing.workspace = true
 tracing-subscriber.workspace = true
-parking_lot.workspace = true
-serde_json.workspace = true
-futures = "0.3"
+
+[features]
+# Headless screenshots for checking the UI (see src/shots.rs). Not for release builds.
+screenshots = ["slint/software-renderer-systemfonts"]
+
+[build-dependencies]
+slint-build = "1.19.1"

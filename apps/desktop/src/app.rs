@@ -1,46 +1,21 @@
-//! Application shell: navigation, background work, events, toasts and shortcuts.
+//! Application state: navigation, background work, engine events, toasts and shortcuts.
 
+use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::path::PathBuf;
-use std::sync::Arc;
-use std::sync::mpsc::{Receiver, channel};
+use std::rc::Rc;
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use gpui::prelude::FluentBuilder;
-use gpui::*;
-use gpui_component::button::{Button, ButtonVariants};
-use gpui_component::input::{InputEvent, InputState};
-use gpui_component::{ActiveTheme, Selectable, Sizable, h_flex, v_flex};
+use slint::{ComponentHandle, VecModel};
 use summ_engine::summ_core::model::*;
 use summ_engine::summ_core::{Result as SResult, SummError};
 use summ_engine::{Engine, EventListener, UnmanagedItem};
 
 use crate::gamepad::PadCommand;
-
-actions!(
-    summ,
-    [GoDiscover, GoMods, GoProfiles, GoDownloads, GoFrameworks, GoSetup, GoSettings, GoDiagnostics, FocusSearch, Refresh, Back, NextSection, PrevSection]
-);
-
-pub fn bind_keys(cx: &mut App) {
-    let ctx = Some("Summ");
-    cx.bind_keys([
-        KeyBinding::new("ctrl-1", GoDiscover, ctx),
-        KeyBinding::new("ctrl-2", GoMods, ctx),
-        KeyBinding::new("ctrl-3", GoProfiles, ctx),
-        KeyBinding::new("ctrl-4", GoDownloads, ctx),
-        KeyBinding::new("ctrl-5", GoFrameworks, ctx),
-        KeyBinding::new("ctrl-6", GoSetup, ctx),
-        KeyBinding::new("ctrl-7", GoSettings, ctx),
-        KeyBinding::new("ctrl-8", GoDiagnostics, ctx),
-        KeyBinding::new("ctrl-f", FocusSearch, ctx),
-        KeyBinding::new("f5", Refresh, ctx),
-        KeyBinding::new("ctrl-r", Refresh, ctx),
-        KeyBinding::new("escape", Back, ctx),
-        KeyBinding::new("ctrl-tab", NextSection, ctx),
-        KeyBinding::new("ctrl-shift-tab", PrevSection, ctx),
-    ]);
-}
+use crate::images::Images;
+use crate::ui::{Arg, Handler, Sync, Ui, sync_simple};
+use crate::{AppWindow, Nav, NavItem, TaskItem, Toast as SToast, Tone};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Section {
@@ -86,17 +61,20 @@ pub struct Toast {
     pub at: Instant,
 }
 
-struct Forwarder(std::sync::Mutex<std::sync::mpsc::Sender<EngineEvent>>);
+/// Work finished on another thread, applied on the UI thread.
+pub type Job = Box<dyn FnOnce(&mut App) + Send>;
+
+struct Forwarder(Mutex<Sender<EngineEvent>>);
 
 impl EventListener for Forwarder {
     fn on_event(&self, event: EngineEvent) {
         if let Ok(tx) = self.0.lock() {
             let _ = tx.send(event);
         }
+        wake();
     }
 }
 
-/// Discover view state.
 pub struct DiscoverState {
     pub feed: GbFeed,
     pub category: Option<GbCategory>,
@@ -114,14 +92,28 @@ pub struct WizardState {
     pub mode: SetupMode,
 }
 
-pub struct SummApp {
+/// A pending "are you sure?" question.
+pub struct Confirm {
+    pub title: String,
+    pub message: String,
+    pub ok_label: String,
+    pub on_ok: Rc<dyn Fn(&mut App)>,
+}
+
+pub struct App {
     pub engine: Arc<Engine>,
+    window: slint::Weak<AppWindow>,
+    jobs_tx: Sender<Job>,
+    jobs_rx: Receiver<Job>,
+    events: Receiver<EngineEvent>,
+    pad: Option<Receiver<PadCommand>>,
+
     pub section: Section,
-    pub focus: FocusHandle,
-    pub busy: BTreeMap<String, String>,
+    pub busy: BTreeMap<String, ()>,
     pub tasks: BTreeMap<String, (String, u64, u64, String)>,
     pub toasts: Vec<Toast>,
     next_toast: u64,
+    pub confirm: Option<Confirm>,
 
     pub setup: SetupState,
     pub discovered: Vec<EmulatorInstall>,
@@ -130,8 +122,7 @@ pub struct SummApp {
     pub wizard: Option<WizardState>,
 
     pub discover: DiscoverState,
-    pub thumbs: HashMap<String, PathBuf>,
-    pub thumb_pending: HashSet<String>,
+    pub images: Images,
 
     pub mods: Vec<InstalledModView>,
     pub mod_sort: usize,
@@ -157,74 +148,85 @@ pub struct SummApp {
     pub settings: AppSettings,
     pub diagnostics: Option<DiagnosticsReport>,
 
-    pub search_input: Entity<InputState>,
-    pub mod_filter: Entity<InputState>,
-    pub path_input: Entity<InputState>,
-    pub profile_name: Entity<InputState>,
-    pub profile_ws: Entity<InputState>,
-    pub import_input: Entity<InputState>,
-    pub manifest_url: Entity<InputState>,
-    pub plan_name: Entity<InputState>,
-    pub plan_folders: HashMap<String, Entity<InputState>>,
+    /// Text typed into inputs, by key.
+    pub inputs: HashMap<String, String>,
 
+    handlers: Vec<Handler>,
+    sync: Sync,
+    nav_model: Rc<VecModel<NavItem>>,
+    toast_model: Rc<VecModel<SToast>>,
+    task_model: Rc<VecModel<TaskItem>>,
+    clipboard: Option<arboard::Clipboard>,
+    dirty: bool,
     dirty_library: bool,
     dirty_frameworks: bool,
     dirty_profiles: bool,
-    _subs: Vec<Subscription>,
 }
 
-impl SummApp {
-    pub fn new(engine: Arc<Engine>, pad: Option<Receiver<PadCommand>>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let (tx, rx) = channel();
-        engine.set_listener(Arc::new(Forwarder(std::sync::Mutex::new(tx))));
-        let input = |window: &mut Window, cx: &mut Context<Self>, ph: &str| {
-            let ph = ph.to_string();
-            cx.new(|cx| InputState::new(window, cx).placeholder(ph))
-        };
-        let search_input = input(window, cx, "Search GameBanana (Enter)");
-        let mod_filter = input(window, cx, "Filter installed mods");
-        let path_input = input(window, cx, "Folder or emulator executable path");
-        let profile_name = input(window, cx, "New profile name");
-        let profile_ws = input(window, cx, "ARCropolis workspace (optional)");
-        let import_input = cx.new(|cx| InputState::new(window, cx).multi_line(true).placeholder("Paste an exported profile (JSON) here"));
-        let settings = engine.settings();
-        let manifest_url = cx.new(|cx| {
-            let s = InputState::new(window, cx).placeholder("https://… (folder containing frameworks.json, compatibility.json, emulators.json)");
-            match &settings.remote_manifest_url {
-                Some(u) => s.default_value(u.clone()),
-                None => s,
-            }
+thread_local! {
+    static APP: RefCell<Option<Rc<RefCell<App>>>> = const { RefCell::new(None) };
+    static DEFERRED: RefCell<Vec<Box<dyn FnOnce(&mut App)>>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Runs `f` with the application state on the UI thread. Calls made while the state is
+/// already borrowed (a callback fired during an update) run right after.
+pub fn with_app(f: impl FnOnce(&mut App) + 'static) {
+    with_app_dyn(Box::new(f));
+}
+
+fn with_app_dyn(f: Box<dyn FnOnce(&mut App)>) {
+    let Some(app) = APP.with(|a| a.borrow().clone()) else { return };
+    let Ok(mut guard) = app.try_borrow_mut() else {
+        DEFERRED.with(|d| d.borrow_mut().push(f));
+        slint::Timer::single_shot(Duration::ZERO, || with_app_dyn(Box::new(|_| {})));
+        return;
+    };
+    f(&mut guard);
+    loop {
+        let next = DEFERRED.with(|d| {
+            let mut d = d.borrow_mut();
+            if d.is_empty() { None } else { Some(d.remove(0)) }
         });
-        let plan_name = input(window, cx, "Mod name");
+        match next {
+            Some(f) => f(&mut guard),
+            None => break,
+        }
+    }
+    if guard.dirty {
+        guard.render();
+    }
+}
 
-        let mut subs = Vec::new();
-        subs.push(cx.subscribe_in(&search_input, window, |this, state, ev: &InputEvent, _w, cx| {
-            if let InputEvent::PressEnter { .. } = ev {
-                let q = state.read(cx).value().trim().to_string();
-                if q.len() >= 2 {
-                    this.discover.query = Some(q);
-                    this.discover.category = None;
-                    this.discover.page = 1;
-                    this.load_discover(cx);
-                }
-            }
-        }));
-        subs.push(cx.subscribe_in(&mod_filter, window, |_, _, ev: &InputEvent, _, cx| {
-            if let InputEvent::Change = ev {
-                cx.notify();
-            }
-        }));
+/// Asks the UI thread to process finished work now instead of at the next tick.
+pub fn wake() {
+    let _ = slint::invoke_from_event_loop(|| with_app(|a| a.pump()));
+}
 
+impl App {
+    pub fn install(engine: Arc<Engine>, pad: Option<Receiver<PadCommand>>, window: &AppWindow) {
+        let (etx, erx) = channel();
+        engine.set_listener(Arc::new(Forwarder(Mutex::new(etx))));
+        let (jobs_tx, jobs_rx) = channel();
+        let settings = engine.settings();
         let setup = engine.setup_state();
         let wizard = (!setup.completed).then_some(WizardState { step: 0, mode: SetupMode::Automatic });
-        let mut app = SummApp {
+        let mut inputs = HashMap::new();
+        if let Some(u) = &settings.remote_manifest_url {
+            inputs.insert("manifest-url".to_string(), u.clone());
+        }
+        let images = Images::new(engine.clone(), jobs_tx.clone());
+        let app = App {
             section: if setup.completed { Section::Discover } else { Section::Setup },
-            engine,
-            focus: cx.focus_handle(),
+            window: window.as_weak(),
+            jobs_tx,
+            jobs_rx,
+            events: erx,
+            pad,
             busy: BTreeMap::new(),
             tasks: BTreeMap::new(),
             toasts: Vec::new(),
             next_toast: 0,
+            confirm: None,
             setup,
             discovered: Vec::new(),
             saved_emulators: Vec::new(),
@@ -241,8 +243,7 @@ impl SummApp {
                 listing: None,
                 revealed: HashSet::new(),
             },
-            thumbs: HashMap::new(),
-            thumb_pending: HashSet::new(),
+            images,
             mods: vec![],
             mod_sort: 0,
             selected_mod: None,
@@ -255,35 +256,95 @@ impl SummApp {
             plan_layout: vec![],
             profiles: vec![],
             last_import: None,
-            downloads: vec![],
+            downloads: engine.downloads(),
             frameworks: vec![],
             resolved: None,
             fw_mode: SetupMode::Automatic,
             fw_choice: BTreeMap::new(),
             fw_extra: vec![],
             replace_manual: false,
-            settings,
+            settings: settings.clone(),
             diagnostics: None,
-            search_input,
-            mod_filter,
-            path_input,
-            profile_name,
-            profile_ws,
-            import_input,
-            manifest_url,
-            plan_name,
-            plan_folders: HashMap::new(),
+            inputs,
+            handlers: Vec::new(),
+            sync: Sync::new(),
+            nav_model: Rc::new(VecModel::default()),
+            toast_model: Rc::new(VecModel::default()),
+            task_model: Rc::new(VecModel::default()),
+            clipboard: None,
+            dirty: true,
             dirty_library: true,
             dirty_frameworks: true,
             dirty_profiles: true,
-            _subs: subs,
+            engine,
         };
-        app.downloads = app.engine.downloads();
-        app.refresh_setup(cx);
-        app.load_discover(cx);
-        app.start_pump(rx, pad, window, cx);
-        app.focus.focus(window);
-        app
+
+        window.set_blocks(app.sync.blocks.clone().into());
+        window.set_side(app.sync.side.clone().into());
+        window.set_page_actions(app.sync.actions.clone().into());
+        window.set_footer_left(app.sync.footer_left.clone().into());
+        window.set_footer_right(app.sync.footer_right.clone().into());
+        window.set_nav(app.nav_model.clone().into());
+        window.set_toasts(app.toast_model.clone().into());
+        window.set_tasks(app.task_model.clone().into());
+        window.invoke_apply_theme(theme_index(settings.theme));
+
+        let ui = window.global::<crate::Ui>();
+        ui.on_act(|id| with_app(move |a| a.act(id, Arg::None)));
+        ui.on_toggled(|id, v| {
+            with_app(move |a| {
+                a.sync.note_toggle(id, v);
+                a.act(id, Arg::Bool(v));
+            })
+        });
+        ui.on_chose(|id, i| {
+            with_app(move |a| {
+                a.sync.note_choice(id, i);
+                if i >= 0 {
+                    a.act(id, Arg::Index(i as usize));
+                }
+            })
+        });
+        ui.on_edited(|key, text| {
+            with_app(move |a| {
+                a.sync.note_edit(&key, &text);
+                a.inputs.insert(key.to_string(), text.to_string());
+                if key == "mod-filter" {
+                    a.dirty = true;
+                }
+            })
+        });
+        ui.on_submitted(|key, text| {
+            with_app(move |a| {
+                a.inputs.insert(key.to_string(), text.to_string());
+                a.submitted(&key);
+            })
+        });
+        ui.on_open_link(|url| {
+            let _ = summ_engine::open_external(&url);
+        });
+        ui.on_nav(|i| {
+            with_app(move |a| {
+                if let Some(s) = Section::ALL.get(i as usize) {
+                    a.go(*s);
+                }
+            })
+        });
+        ui.on_dismiss_toast(|id| {
+            with_app(move |a| {
+                a.toasts.retain(|t| t.id as i32 != id);
+                a.dirty = true;
+            })
+        });
+        ui.on_shortcut(|name| with_app(move |a| a.shortcut(&name)));
+
+        let app = Rc::new(RefCell::new(app));
+        APP.with(|a| *a.borrow_mut() = Some(app));
+        with_app(|a| {
+            a.refresh_setup();
+            a.load_discover();
+            a.dirty = true;
+        });
     }
 
     // ---------------------------------------------------------------- background work
@@ -292,26 +353,29 @@ impl SummApp {
     pub fn run<T: Send + 'static>(
         &mut self,
         key: &str,
-        cx: &mut Context<Self>,
         work: impl FnOnce(&Engine) -> SResult<T> + Send + 'static,
-        done: impl FnOnce(&mut Self, T, &mut Context<Self>) + 'static,
+        done: impl FnOnce(&mut App, T) + Send + 'static,
     ) {
         let key = key.to_string();
-        self.busy.insert(key.clone(), String::new());
+        self.busy.insert(key.clone(), ());
+        self.dirty = true;
         let engine = self.engine.clone();
-        cx.notify();
-        cx.spawn(async move |this, cx| {
-            let r = cx.background_executor().spawn(async move { work(&engine) }).await;
-            let _ = this.update(cx, |this, cx| {
-                this.busy.remove(&key);
+        let tx = self.jobs_tx.clone();
+        let spawned = std::thread::Builder::new().name(format!("summ-{key}")).spawn(move || {
+            let r = work(&engine);
+            let _ = tx.send(Box::new(move |app: &mut App| {
+                app.busy.remove(&key);
                 match r {
-                    Ok(v) => done(this, v, cx),
-                    Err(e) => this.toast(ToastLevel::Error, friendly(&e)),
+                    Ok(v) => done(app, v),
+                    Err(e) => app.toast(ToastLevel::Error, friendly(&e)),
                 }
-                cx.notify();
-            });
-        })
-        .detach();
+                app.dirty = true;
+            }));
+            wake();
+        });
+        if let Err(e) = spawned {
+            self.toast(ToastLevel::Error, format!("could not start background work: {e}"));
+        }
     }
 
     pub fn is_busy(&self, key: &str) -> bool {
@@ -320,6 +384,7 @@ impl SummApp {
 
     pub fn toast(&mut self, level: ToastLevel, text: impl Into<String>) {
         let text = text.into();
+        self.dirty = true;
         // The same failure can arrive twice (task event and call result): show it once.
         if let Some(existing) = self.toasts.iter_mut().find(|t| t.level == level && t.text == text) {
             existing.at = Instant::now();
@@ -338,40 +403,57 @@ impl SummApp {
         }
     }
 
-    fn start_pump(&mut self, rx: Receiver<EngineEvent>, pad: Option<Receiver<PadCommand>>, window: &mut Window, cx: &mut Context<Self>) {
-        cx.spawn_in(window, async move |this, cx| {
-            loop {
-                cx.background_executor().timer(Duration::from_millis(80)).await;
-                let events: Vec<EngineEvent> = rx.try_iter().collect();
-                let pads: Vec<PadCommand> = pad.as_ref().map(|p| p.try_iter().collect()).unwrap_or_default();
-                let alive = this.update_in(cx, |this, window, cx| {
-                    let mut changed = false;
-                    for e in events {
-                        this.on_engine_event(e);
-                        changed = true;
-                    }
-                    for p in pads {
-                        this.on_pad(p, window, cx);
-                        changed = true;
-                    }
-                    let before = this.toasts.len();
-                    this.toasts.retain(|t| t.at.elapsed() < Duration::from_secs(if t.level == ToastLevel::Error { 9 } else { 5 }));
-                    if before != this.toasts.len() {
-                        changed = true;
-                    }
-                    if this.dirty_library || this.dirty_frameworks || this.dirty_profiles {
-                        this.refresh_dirty(cx);
-                    }
-                    if changed {
-                        cx.notify();
-                    }
-                });
-                if alive.is_err() {
-                    break;
-                }
+    pub fn ask(&mut self, title: impl Into<String>, message: impl Into<String>, ok_label: &str, on_ok: impl Fn(&mut App) + 'static) {
+        self.confirm = Some(Confirm { title: title.into(), message: message.into(), ok_label: ok_label.to_string(), on_ok: Rc::new(on_ok) });
+        self.dirty = true;
+    }
+
+    pub fn copy_text(&mut self, text: String) -> bool {
+        if self.clipboard.is_none() {
+            self.clipboard = arboard::Clipboard::new().ok();
+        }
+        match self.clipboard.as_mut().map(|c| c.set_text(text)) {
+            Some(Ok(())) => true,
+            Some(Err(e)) => {
+                self.toast(ToastLevel::Error, format!("Could not use the clipboard: {e}"));
+                false
             }
-        })
-        .detach();
+            None => {
+                self.toast(ToastLevel::Error, "The clipboard is not available");
+                false
+            }
+        }
+    }
+
+    pub fn input(&self, key: &str) -> String {
+        self.inputs.get(key).cloned().unwrap_or_default()
+    }
+
+    /// Called every 50 ms and whenever background work finishes.
+    pub fn pump(&mut self) {
+        while let Ok(job) = self.jobs_rx.try_recv() {
+            job(self);
+            self.dirty = true;
+        }
+        while let Ok(e) = self.events.try_recv() {
+            self.on_engine_event(e);
+            self.dirty = true;
+        }
+        let pads: Vec<PadCommand> = self.pad.as_ref().map(|p| p.try_iter().collect()).unwrap_or_default();
+        for p in pads {
+            self.on_pad(p);
+        }
+        let before = self.toasts.len();
+        self.toasts.retain(|t| t.at.elapsed() < Duration::from_secs(if t.level == ToastLevel::Error { 9 } else { 5 }));
+        if before != self.toasts.len() {
+            self.dirty = true;
+        }
+        if self.dirty_library || self.dirty_frameworks || self.dirty_profiles {
+            self.refresh_dirty();
+        }
+        if self.dirty {
+            self.render();
+        }
     }
 
     fn on_engine_event(&mut self, e: EngineEvent) {
@@ -404,63 +486,136 @@ impl SummApp {
         }
     }
 
-    fn on_pad(&mut self, p: PadCommand, window: &mut Window, cx: &mut Context<Self>) {
+    fn on_pad(&mut self, p: PadCommand) {
+        use slint::platform::{Key, WindowEvent};
+        let press = |w: &AppWindow, key: Key| {
+            let text: slint::SharedString = key.into();
+            w.window().dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+            w.window().dispatch_event(WindowEvent::KeyReleased { text });
+        };
+        let Some(w) = self.window.upgrade() else { return };
         match p {
-            PadCommand::Prev => window.focus_prev(),
-            PadCommand::Next => window.focus_next(),
-            PadCommand::Activate => {
-                if let Ok(k) = Keystroke::parse("enter") {
-                    window.dispatch_keystroke(k, cx);
-                }
-            }
-            PadCommand::Back => self.back(window, cx),
-            PadCommand::PrevSection => self.cycle_section(-1, window, cx),
-            PadCommand::NextSection => self.cycle_section(1, window, cx),
-            PadCommand::Search => {
-                self.go(Section::Discover, cx);
-                self.search_input.update(cx, |s, cx| s.focus(window, cx));
-            }
-            PadCommand::Refresh => self.refresh_section(cx),
-            PadCommand::Menu => self.go(Section::Settings, cx),
+            PadCommand::Prev => press(&w, Key::Backtab),
+            PadCommand::Next => press(&w, Key::Tab),
+            PadCommand::Up => press(&w, Key::UpArrow),
+            PadCommand::Down => press(&w, Key::DownArrow),
+            PadCommand::Activate => press(&w, Key::Return),
+            PadCommand::Back => self.back(),
+            PadCommand::PrevSection => self.cycle_section(-1),
+            PadCommand::NextSection => self.cycle_section(1),
+            PadCommand::Search => self.shortcut("search"),
+            PadCommand::Refresh => self.shortcut("refresh"),
+            PadCommand::Menu => self.go(Section::Settings),
         }
     }
 
-    fn refresh_dirty(&mut self, cx: &mut Context<Self>) {
+    fn refresh_dirty(&mut self) {
         if self.setup.emulator.is_none() {
             return;
         }
         if std::mem::take(&mut self.dirty_library) {
-            self.load_mods(cx);
+            self.load_mods();
         }
         if std::mem::take(&mut self.dirty_frameworks) {
-            self.load_frameworks(cx);
+            self.load_frameworks();
         }
         if std::mem::take(&mut self.dirty_profiles) {
-            self.load_profiles(cx);
+            self.load_profiles();
+        }
+    }
+
+    // ---------------------------------------------------------------- input
+
+    fn act(&mut self, id: i32, arg: Arg) {
+        if let Some(h) = usize::try_from(id).ok().and_then(|i| self.handlers.get(i)).cloned() {
+            h(self, arg);
+        }
+        self.dirty = true;
+    }
+
+    fn submitted(&mut self, key: &str) {
+        match key {
+            "search" => {
+                let q = self.input("search").trim().to_string();
+                if q.chars().count() >= 2 {
+                    self.discover.query = Some(q);
+                    self.discover.category = None;
+                    self.discover.detail = None;
+                    self.discover.page = 1;
+                    self.load_discover();
+                } else {
+                    self.toast(ToastLevel::Info, "Type at least two characters to search");
+                }
+            }
+            "path" => {
+                let p = self.input("path");
+                self.use_path(p);
+            }
+            _ => {}
+        }
+        self.dirty = true;
+    }
+
+    fn shortcut(&mut self, name: &str) {
+        if let Some(n) = name.strip_prefix("go:").and_then(|n| n.parse::<usize>().ok()) {
+            if let Some(s) = n.checked_sub(1).and_then(|i| Section::ALL.get(i)) {
+                if self.wizard.is_none() {
+                    self.go(*s);
+                }
+            }
+            return;
+        }
+        match name {
+            "search" if self.wizard.is_none() => {
+                self.plan_close_if_open();
+                self.discover.detail = None;
+                self.go(Section::Discover);
+                if let Some(w) = self.window.upgrade() {
+                    w.global::<Nav>().set_search_pending(true);
+                }
+            }
+            "refresh" => {
+                self.discover.results = None;
+                self.refresh_section();
+            }
+            "back" => self.back(),
+            "next-section" => self.cycle_section(1),
+            "prev-section" => self.cycle_section(-1),
+            _ => {}
+        }
+        self.dirty = true;
+    }
+
+    fn plan_close_if_open(&mut self) {
+        if self.plan.is_some() {
+            self.discard_plan();
         }
     }
 
     // ---------------------------------------------------------------- navigation
 
-    pub fn go(&mut self, s: Section, cx: &mut Context<Self>) {
+    pub fn go(&mut self, s: Section) {
         if self.section != s {
             self.section = s;
-            self.refresh_section(cx);
+            self.refresh_section();
         }
-        cx.notify();
+        self.dirty = true;
     }
 
-    fn cycle_section(&mut self, delta: i32, window: &mut Window, cx: &mut Context<Self>) {
+    fn cycle_section(&mut self, delta: i32) {
+        if self.wizard.is_some() {
+            return;
+        }
         let i = Section::ALL.iter().position(|s| *s == self.section).unwrap_or(0) as i32;
         let n = Section::ALL.len() as i32;
-        let next = Section::ALL[((i + delta).rem_euclid(n)) as usize];
-        self.go(next, cx);
-        self.focus.focus(window);
+        self.go(Section::ALL[((i + delta).rem_euclid(n)) as usize]);
     }
 
-    fn back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.plan.is_some() {
-            self.discard_plan(cx);
+    fn back(&mut self) {
+        if self.confirm.is_some() {
+            self.confirm = None;
+        } else if self.plan.is_some() {
+            self.discard_plan();
         } else if self.discover.detail.is_some() {
             self.discover.detail = None;
             self.discover.listing = None;
@@ -468,41 +623,40 @@ impl SummApp {
             self.selected_mod = None;
             self.mod_files = None;
         }
-        self.focus.focus(window);
-        cx.notify();
+        self.dirty = true;
     }
 
-    pub fn refresh_section(&mut self, cx: &mut Context<Self>) {
+    pub fn refresh_section(&mut self) {
         match self.section {
             Section::Discover => {
                 if self.discover.results.is_none() {
-                    self.load_discover(cx)
+                    self.load_discover()
                 }
             }
-            Section::Mods => self.load_mods(cx),
-            Section::Profiles => self.load_profiles(cx),
+            Section::Mods => self.load_mods(),
+            Section::Profiles => self.load_profiles(),
             Section::Downloads => self.downloads = self.engine.downloads(),
             Section::Frameworks => {
-                self.load_frameworks(cx);
-                self.load_resolved(cx);
+                self.load_frameworks();
+                self.load_resolved();
             }
-            Section::Setup => self.refresh_setup(cx),
+            Section::Setup => self.refresh_setup(),
             Section::Settings => self.settings = self.engine.settings(),
-            Section::Diagnostics => self.load_diagnostics(cx),
+            Section::Diagnostics => self.load_diagnostics(),
         }
+        self.dirty = true;
     }
 
-    pub fn refresh_setup(&mut self, cx: &mut Context<Self>) {
+    pub fn refresh_setup(&mut self) {
         self.run(
             "setup",
-            cx,
             |e| {
                 let state = e.setup_state();
                 let saved = e.saved_emulators();
                 let game = e.game_version().ok();
                 Ok((state, saved, game))
             },
-            |this, (state, saved, game), cx| {
+            |this, (state, saved, game)| {
                 this.setup = state;
                 this.saved_emulators = saved;
                 this.game_detection = game;
@@ -510,18 +664,17 @@ impl SummApp {
                     this.dirty_library = true;
                     this.dirty_frameworks = true;
                     this.dirty_profiles = true;
-                    this.refresh_dirty(cx);
+                    this.refresh_dirty();
                 }
             },
         );
     }
 
-    pub fn load_mods(&mut self, cx: &mut Context<Self>) {
+    pub fn load_mods(&mut self) {
         self.run(
             "mods",
-            cx,
             |e| Ok((e.mods()?, e.conflicts().unwrap_or_default())),
-            |this, (mods, conflicts), _| {
+            |this, (mods, conflicts)| {
                 this.mods = mods;
                 this.conflicts = conflicts;
                 if let Some(id) = &this.selected_mod {
@@ -533,90 +686,151 @@ impl SummApp {
         );
     }
 
-    pub fn load_frameworks(&mut self, cx: &mut Context<Self>) {
-        self.run("frameworks", cx, |e| e.framework_status(), |this, f, _| this.frameworks = f);
+    pub fn load_frameworks(&mut self) {
+        self.run("frameworks", |e| e.framework_status(), |this, f| this.frameworks = f);
     }
 
-    pub fn load_resolved(&mut self, cx: &mut Context<Self>) {
+    pub fn load_resolved(&mut self) {
         let mode = self.fw_mode;
         let sel: Vec<FrameworkSelection> = self.fw_choice.iter().map(|(k, v)| FrameworkSelection { framework_id: k.clone(), version: v.clone() }).collect();
         let extra = self.fw_extra.clone();
-        self.run("resolve", cx, move |e| e.resolve_setup(mode, sel, extra), |this, r, _| this.resolved = Some(r));
+        self.run("resolve", move |e| e.resolve_setup(mode, sel, extra), |this, r| this.resolved = Some(r));
     }
 
-    pub fn load_profiles(&mut self, cx: &mut Context<Self>) {
-        self.run("profiles", cx, |e| e.profiles(), |this, p, _| this.profiles = p);
+    pub fn load_profiles(&mut self) {
+        self.run("profiles", |e| e.profiles(), |this, p| this.profiles = p);
     }
 
-    pub fn load_diagnostics(&mut self, cx: &mut Context<Self>) {
-        self.run("diagnostics", cx, |e| Ok(e.diagnostics()), |this, d, _| this.diagnostics = Some(d));
+    pub fn load_diagnostics(&mut self) {
+        self.run("diagnostics", |e| Ok(e.diagnostics()), |this, d| this.diagnostics = Some(d));
     }
 
-    pub fn thumb(&mut self, url: &str, cx: &mut Context<Self>) -> Option<PathBuf> {
-        if let Some(p) = self.thumbs.get(url) {
-            return Some(p.clone());
+    pub fn apply_theme(&self) {
+        if let Some(w) = self.window.upgrade() {
+            w.invoke_apply_theme(theme_index(self.settings.theme));
         }
-        if self.thumb_pending.insert(url.to_string()) {
-            let u = url.to_string();
-            let engine = self.engine.clone();
-            cx.spawn(async move |this, cx| {
-                let u2 = u.clone();
-                let r = cx.background_executor().spawn(async move { engine.gb_image(&u2) }).await;
-                let _ = this.update(cx, |this, cx| {
-                    if let Ok(p) = r {
-                        this.thumbs.insert(u, PathBuf::from(p));
-                        cx.notify();
-                    }
-                });
-            })
-            .detach();
-        }
-        None
     }
 
     // ---------------------------------------------------------------- rendering
 
-    fn render_sidebar(&mut self, cx: &mut Context<Self>) -> AnyElement {
-        let t = cx.theme();
-        let mut col = v_flex()
-            .w(px(210.))
-            .h_full()
-            .flex_shrink_0()
-            .bg(t.sidebar)
-            .border_r_1()
-            .border_color(t.sidebar_border)
-            .p_3()
-            .gap_1()
-            .child(
-                v_flex()
-                    .pb_3()
-                    .child(div().text_lg().font_weight(FontWeight::BOLD).text_color(t.sidebar_foreground).child("SUMM"))
-                    .child(div().text_xs().text_color(t.muted_foreground).child("Smash Ultimate Mod Manager")),
-            );
-        for (i, s) in Section::ALL.iter().enumerate() {
-            let s = *s;
-            let badge = match s {
-                Section::Downloads => {
-                    let n = self.downloads.iter().filter(|d| !d.state.is_terminal() && d.state != DownloadState::Paused).count();
-                    (n > 0).then(|| format!(" ({n})"))
-                }
-                Section::Mods => {
-                    let n = self.mods.iter().filter(|m| m.update_available).count();
-                    (n > 0).then(|| format!(" ({n} updates)"))
-                }
-                _ => None,
-            };
-            col = col.child(
-                Button::new(SharedString::from(format!("nav-{i}")))
-                    .ghost()
-                    .w_full()
-                    .justify_start()
-                    .selected(self.section == s)
-                    .label(format!("{}{}", s.label(), badge.unwrap_or_default()))
-                    .tooltip(format!("Ctrl+{}", i + 1))
-                    .on_click(cx.listener(move |this, _, _, cx| this.go(s, cx))),
-            );
+    pub fn render(&mut self) {
+        self.dirty = false;
+        let Some(w) = self.window.upgrade() else { return };
+        let mut ui = if self.wizard.is_some() {
+            self.view_wizard()
+        } else if self.plan.is_some() {
+            self.view_plan()
+        } else {
+            match self.section {
+                Section::Discover => self.view_discover(),
+                Section::Mods => self.view_mods(),
+                Section::Profiles => self.view_profiles(),
+                Section::Downloads => self.view_downloads(),
+                Section::Frameworks => self.view_frameworks(),
+                Section::Setup => self.view_setup(),
+                Section::Settings => self.view_settings(),
+                Section::Diagnostics => self.view_diagnostics(),
+            }
+        };
+
+        // Confirmation dialog.
+        match &self.confirm {
+            Some(c) => {
+                let on_ok = c.on_ok.clone();
+                let ok = ui.on(move |a| {
+                    a.confirm = None;
+                    on_ok(a);
+                });
+                let cancel = ui.on(|a| a.confirm = None);
+                w.set_confirm_title(c.title.as_str().into());
+                w.set_confirm_message(c.message.as_str().into());
+                w.set_confirm_ok_label(c.ok_label.as_str().into());
+                w.set_confirm_ok_action(ok);
+                w.set_confirm_cancel_action(cancel);
+                w.set_confirm_shown(true);
+            }
+            None => w.set_confirm_shown(false),
         }
+
+        let fresh = self.sync.apply(&ui.page, &self.images.ready);
+        self.handlers = std::mem::take(&mut ui.handlers);
+        let page = &ui.page;
+        w.set_page_id(page.id.as_str().into());
+        w.set_page_title(page.title.as_str().into());
+        w.set_page_subtitle(page.subtitle.as_str().into());
+        match &page.header_input {
+            Some((key, placeholder, value)) => {
+                w.set_header_input_key(key.as_str().into());
+                w.set_header_input_placeholder(placeholder.as_str().into());
+                w.set_header_input_value(value.as_str().into());
+            }
+            None => w.set_header_input_key("".into()),
+        }
+        w.set_has_side(!page.side.is_empty());
+        w.set_content_max_width(page.max_width);
+        w.set_show_sidebar(self.wizard.is_none());
+
+        sync_simple(&self.nav_model, self.nav_items());
+        let (s1, s2, s3) = self.status_lines();
+        w.set_status_1(s1.into());
+        w.set_status_2(s2.into());
+        w.set_status_3(s3.into());
+
+        let tasks: Vec<TaskItem> = self
+            .tasks
+            .values()
+            .map(|(label, done, total, msg)| TaskItem {
+                label: if msg.is_empty() { label.as_str().into() } else { format!("{label} — {msg}").into() },
+                progress: if *total > 0 { (*done as f32 / *total as f32).min(1.0) } else { -1.0 },
+            })
+            .collect();
+        sync_simple(&self.task_model, tasks);
+        let toasts: Vec<SToast> = self
+            .toasts
+            .iter()
+            .map(|t| SToast {
+                id: t.id as i32,
+                text: t.text.as_str().into(),
+                tone: match t.level {
+                    ToastLevel::Info => Tone::Normal,
+                    ToastLevel::Success => Tone::Success,
+                    ToastLevel::Error => Tone::Danger,
+                },
+            })
+            .collect();
+        sync_simple(&self.toast_model, toasts);
+
+        if fresh {
+            w.invoke_page_changed();
+        }
+    }
+
+    fn nav_items(&self) -> Vec<NavItem> {
+        Section::ALL
+            .iter()
+            .enumerate()
+            .map(|(i, s)| {
+                let badge = match s {
+                    Section::Downloads => {
+                        let n = self.downloads.iter().filter(|d| !d.state.is_terminal() && d.state != DownloadState::Paused).count();
+                        (n > 0).then(|| format!(" ({n})"))
+                    }
+                    Section::Mods => {
+                        let n = self.mods.iter().filter(|m| m.update_available).count();
+                        (n > 0).then(|| format!(" ({n} updates)"))
+                    }
+                    _ => None,
+                };
+                NavItem {
+                    label: format!("{}{}", s.label(), badge.unwrap_or_default()).into(),
+                    selected: self.section == *s && self.plan.is_none(),
+                    hint: format!("Ctrl+{}", i + 1).into(),
+                }
+            })
+            .collect()
+    }
+
+    fn status_lines(&self) -> (String, String, String) {
         let emu = self
             .setup
             .emulator
@@ -624,61 +838,29 @@ impl SummApp {
             .map(|e| format!("{} {}", e.display_name, e.version.clone().unwrap_or_default()))
             .unwrap_or_else(|| "No emulator selected".into());
         let game = self.setup.game_version.clone().map(|v| format!("Smash {v}")).unwrap_or_else(|| "Game version unknown".into());
-        col.child(div().flex_1()).child(
-            v_flex()
-                .gap_0p5()
-                .text_xs()
-                .text_color(t.muted_foreground)
-                .child(emu)
-                .child(game)
-                .when(!self.setup.storage_ok && self.setup.emulator.is_some(), |d| d.child(div().text_color(t.danger).child("SD card not writable"))),
-        ).into_any_element()
+        let warn = if !self.setup.storage_ok && self.setup.emulator.is_some() { "SD card not writable".to_string() } else { String::new() };
+        (emu, game, warn)
     }
 
-    fn render_toasts(&mut self, cx: &mut Context<Self>) -> AnyElement {
-        let t = cx.theme();
-        let mut col = v_flex().absolute().bottom_4().right_4().gap_2().w(px(380.));
-        for (label, done, total, msg) in self.tasks.values() {
-            let pct = if *total > 0 { (*done as f32 / *total as f32 * 100.0).min(100.0) } else { 0.0 };
-            col = col.child(
-                v_flex()
-                    .p_3()
-                    .gap_1()
-                    .rounded_md()
-                    .bg(t.popover)
-                    .border_1()
-                    .border_color(t.border)
-                    .shadow_md()
-                    .child(div().text_sm().child(format!("{label} {}", if msg.is_empty() { String::new() } else { format!("— {msg}") })))
-                    .child(gpui_component::progress::Progress::new().value(pct)),
-            );
+    /// The standard page for sections that need an emulator first.
+    pub fn needs_emulator(&self, id: &str, title: &str) -> Option<Ui> {
+        if self.setup.emulator.is_some() {
+            return None;
         }
-        for toast in &self.toasts {
-            let (bg, fg) = match toast.level {
-                ToastLevel::Info => (t.popover, t.popover_foreground),
-                ToastLevel::Success => (t.success, t.success_foreground),
-                ToastLevel::Error => (t.danger, t.danger_foreground),
-            };
-            let id = toast.id;
-            col = col.child(
-                h_flex()
-                    .id(SharedString::from(format!("toast-{id}")))
-                    .w_full()
-                    .p_3()
-                    .gap_2()
-                    .rounded_md()
-                    .bg(bg)
-                    .text_color(fg)
-                    .shadow_md()
-                    .text_sm()
-                    .child(div().flex_1().min_w_0().child(toast.text.clone()))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.toasts.retain(|t| t.id != id);
-                        cx.notify();
-                    })),
-            );
-        }
-        col.into_any_element()
+        let mut ui = Ui::new(id, title);
+        ui.muted("Choose an emulator in Emulator Setup first.");
+        let b = ui.btn("Open Emulator Setup", |a| a.go(Section::Setup)).primary();
+        ui.buttons(vec![b]);
+        Some(ui)
+    }
+}
+
+pub fn theme_index(t: ThemeMode) -> i32 {
+    match t {
+        ThemeMode::System => 0,
+        ThemeMode::Light => 1,
+        ThemeMode::Dark => 2,
+        ThemeMode::Oled => 3,
     }
 }
 
@@ -721,97 +903,12 @@ pub fn fmt_date(ts: i64) -> String {
     format!("{:04}-{:02}-{:02}", if m <= 2 { y + 1 } else { y }, m, d)
 }
 
-impl Render for SummApp {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let content: AnyElement = if self.wizard.is_some() {
-            self.render_wizard(window, cx).into_any_element()
-        } else if self.plan.is_some() {
-            self.render_plan(window, cx).into_any_element()
-        } else {
-            match self.section {
-                Section::Discover => self.render_discover(window, cx).into_any_element(),
-                Section::Mods => self.render_mods(window, cx).into_any_element(),
-                Section::Profiles => self.render_profiles(window, cx).into_any_element(),
-                Section::Downloads => self.render_downloads(window, cx).into_any_element(),
-                Section::Frameworks => self.render_frameworks(window, cx).into_any_element(),
-                Section::Setup => self.render_setup(window, cx).into_any_element(),
-                Section::Settings => self.render_settings(window, cx).into_any_element(),
-                Section::Diagnostics => self.render_diagnostics(window, cx).into_any_element(),
-            }
-        };
-        let sidebar = self.render_sidebar(cx);
-        let toasts = self.render_toasts(cx);
-        let t = cx.theme();
-        h_flex()
-            .key_context("Summ")
-            .track_focus(&self.focus)
-            .size_full()
-            .bg(t.background)
-            .text_color(t.foreground)
-            .on_action(cx.listener(|this, _: &GoDiscover, _, cx| this.go(Section::Discover, cx)))
-            .on_action(cx.listener(|this, _: &GoMods, _, cx| this.go(Section::Mods, cx)))
-            .on_action(cx.listener(|this, _: &GoProfiles, _, cx| this.go(Section::Profiles, cx)))
-            .on_action(cx.listener(|this, _: &GoDownloads, _, cx| this.go(Section::Downloads, cx)))
-            .on_action(cx.listener(|this, _: &GoFrameworks, _, cx| this.go(Section::Frameworks, cx)))
-            .on_action(cx.listener(|this, _: &GoSetup, _, cx| this.go(Section::Setup, cx)))
-            .on_action(cx.listener(|this, _: &GoSettings, _, cx| this.go(Section::Settings, cx)))
-            .on_action(cx.listener(|this, _: &GoDiagnostics, _, cx| this.go(Section::Diagnostics, cx)))
-            .on_action(cx.listener(|this, _: &FocusSearch, window, cx| {
-                this.go(Section::Discover, cx);
-                this.search_input.update(cx, |s, cx| s.focus(window, cx));
-            }))
-            .on_action(cx.listener(|this, _: &Refresh, _, cx| {
-                this.discover.results = None;
-                this.refresh_section(cx);
-            }))
-            .on_action(cx.listener(|this, _: &Back, window, cx| this.back(window, cx)))
-            .on_action(cx.listener(|this, _: &NextSection, window, cx| this.cycle_section(1, window, cx)))
-            .on_action(cx.listener(|this, _: &PrevSection, window, cx| this.cycle_section(-1, window, cx)))
-            .when(self.wizard.is_none(), |d| d.child(sidebar))
-            .child(div().flex_1().h_full().min_w_0().child(content))
-            .child(toasts)
-    }
-}
-
-/// Section header with a title, subtitle and actions.
-pub fn header(title: &str, subtitle: Option<String>, actions: Vec<AnyElement>, cx: &App) -> impl IntoElement {
-    let t = cx.theme();
-    h_flex()
-        .w_full()
-        .px_6()
-        .py_4()
-        .gap_3()
-        .border_b_1()
-        .border_color(t.border)
-        .child(
-            v_flex()
-                .flex_1()
-                .child(div().text_xl().font_weight(FontWeight::SEMIBOLD).child(title.to_string()))
-                .when_some(subtitle, |d, s| d.child(div().text_sm().text_color(t.muted_foreground).child(s))),
-        )
-        .children(actions)
-}
-
-pub fn small_button(id: impl Into<SharedString>, label: impl Into<SharedString>) -> Button {
-    Button::new(ElementId::Name(id.into())).small().label(label)
-}
-
-pub fn card(cx: &App) -> Div {
-    let t = cx.theme();
-    v_flex().p_4().gap_2().rounded_lg().border_1().border_color(t.border).bg(t.background)
-}
-
-pub fn muted(text: impl Into<SharedString>, cx: &App) -> Div {
-    div().text_sm().text_color(cx.theme().muted_foreground).child(text.into())
-}
-
-pub fn status_color(s: SupportStatus, cx: &App) -> Hsla {
-    let t = cx.theme();
+pub fn status_tone(s: SupportStatus) -> Tone {
     match s {
-        SupportStatus::Verified => t.success,
-        SupportStatus::ReportedWorking => t.info,
-        SupportStatus::Experimental => t.warning,
-        SupportStatus::Incompatible => t.danger,
-        SupportStatus::Unknown => t.muted_foreground,
+        SupportStatus::Verified => Tone::Success,
+        SupportStatus::ReportedWorking => Tone::Info,
+        SupportStatus::Experimental => Tone::Warning,
+        SupportStatus::Incompatible => Tone::Danger,
+        SupportStatus::Unknown => Tone::Muted,
     }
 }

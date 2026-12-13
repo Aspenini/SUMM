@@ -1,0 +1,1008 @@
+// SUMM desktop UI. Rust builds each page as a list of blocks (see src/ui.rs); this file
+// renders them with Slint's standard widgets and reports interaction through `Ui`.
+
+import { Button, LineEdit, TextEdit, ComboBox, Switch, CheckBox, ProgressIndicator, ScrollView, Palette } from "std-widgets.slint";
+
+export enum Tone { normal, muted, warning, danger, success, info, accent }
+
+export enum Kind { heading, text, buttons, card, row, input, multiline, choice, check, images, rich, tiles, mono, divider }
+
+export struct Btn {
+    label: string,
+    action: int,
+    primary: bool,
+    selected: bool,
+    enabled: bool,
+    plain: bool,
+}
+
+export struct Line {
+    text: string,
+    tone: Tone,
+    mono: bool,
+    strong: bool,
+}
+
+export struct Tile {
+    title: string,
+    lines: [Line],
+    image: image,
+    has-image: bool,
+    placeholder: string,
+    action: int,
+}
+
+export struct Block {
+    kind: Kind,
+    text: string,
+    tone: Tone,
+    size: int,
+    title: string,
+    lines: [Line],
+    badge: string,
+    badge-tone: Tone,
+    border-tone: Tone,
+    actions: [Btn],
+    buttons: [Btn],
+    click: int,
+    switch-shown: bool,
+    switch-on: bool,
+    action: int,
+    progress: float,
+    key: string,
+    placeholder: string,
+    value: string,
+    options: [string],
+    selected: int,
+    checked: bool,
+    images: [image],
+    rich: styled-text,
+    tiles: [Tile],
+}
+
+export struct NavItem {
+    label: string,
+    selected: bool,
+    hint: string,
+}
+
+export struct Toast {
+    id: int,
+    text: string,
+    tone: Tone,
+}
+
+export struct TaskItem {
+    label: string,
+    progress: float,
+}
+
+export global Theme {
+    // 0 system, 1 light, 2 dark, 3 OLED black.
+    in-out property <int> mode;
+    in-out property <bool> system-dark;
+    out property <bool> dark: mode == 1 ? false : (mode >= 2 ? true : system-dark);
+    out property <color> bg: mode == 3 ? #000000 : (dark ? #1c1c1c : #f7f7f7);
+    out property <color> surface: mode == 3 ? #000000 : (dark ? #242424 : #ffffff);
+    out property <color> sidebar: mode == 3 ? #000000 : (dark ? #171717 : #eeeeee);
+    out property <color> overlay: mode == 3 ? #0f0f0f : (dark ? #2c2c2c : #ffffff);
+    out property <color> border: mode == 3 ? #2b2b2b : (dark ? #3a3a3a : #d9d9d9);
+    out property <color> fg: dark ? #ffffff : #1b1b1b;
+    out property <color> muted: dark ? #a8a8a8 : #5c5c5c;
+    out property <color> accent: dark ? #60cdff : #005fb8;
+    out property <color> success: dark ? #6ccb5f : #0f7b0f;
+    out property <color> warning: dark ? #f2c94c : #8a5300;
+    out property <color> danger: dark ? #ff99a4 : #c42b1c;
+    out property <color> info: dark ? #99ebff : #0063b1;
+    out property <color> hover: dark ? #ffffff10 : #0000000a;
+    out property <color> selected: dark ? #ffffff1c : #00000012;
+    out property <color> placeholder: dark ? #ffffff0c : #00000008;
+
+    public pure function tone(t: Tone) -> color {
+        if (t == Tone.muted) { return muted; }
+        if (t == Tone.warning) { return warning; }
+        if (t == Tone.danger) { return danger; }
+        if (t == Tone.success) { return success; }
+        if (t == Tone.info) { return info; }
+        if (t == Tone.accent) { return accent; }
+        return fg;
+    }
+}
+
+// Keeps the focused element visible: focusable elements report their position here and the
+// page's scroll view follows (Slint does not scroll to the focused element by itself).
+export global Nav {
+    in-out property <length> x;
+    in-out property <length> y;
+    in-out property <length> h;
+    in-out property <int> seq;
+    // Where the focus last was: 0 sidebar, 1 page.
+    in-out property <int> area;
+    // Set by Rust to move the focus to the search box.
+    in-out property <bool> search-pending;
+
+    public function reveal(ax: length, ay: length, ah: length) {
+        x = ax;
+        y = ay;
+        h = ah;
+        seq += 1;
+        area = 1;
+    }
+}
+
+export global Ui {
+    callback act(int);
+    callback toggled(int, bool);
+    callback chose(int, int);
+    callback edited(string, string);
+    callback submitted(string, string);
+    callback open-link(string);
+    callback nav(int);
+    callback dismiss-toast(int);
+    callback shortcut(string);
+}
+
+component LineText inherits Text {
+    in property <Line> line;
+    text: line.text;
+    color: Theme.tone(line.tone);
+    font-size: line.mono ? 12px : (line.tone == Tone.muted ? 13px : 14px);
+    font-family: line.mono ? "monospace" : "";
+    font-weight: line.strong ? 600 : 400;
+    wrap: word-wrap;
+}
+
+component BtnView inherits VerticalLayout {
+    in property <Btn> b;
+    in property <bool> reveal: true;
+    alignment: center;
+    if b.plain: Text {
+        text: b.label;
+        color: Theme.muted;
+        font-size: 13px;
+        vertical-alignment: center;
+    }
+    if !b.plain: Button {
+        text: b.label;
+        primary: b.primary || b.selected;
+        enabled: b.enabled;
+        clicked => {
+            Ui.act(b.action);
+        }
+        changed has-focus => {
+            if (self.has-focus) {
+                if (root.reveal) {
+                    Nav.reveal(self.absolute-position.x, self.absolute-position.y, self.height);
+                } else {
+                    Nav.area = 1;
+                }
+            }
+        }
+    }
+}
+
+// A focusable, clickable surface for cards, tiles and navigation items.
+component Pressable inherits Rectangle {
+    in property <string> label;
+    in property <bool> active;
+    in property <length> radius: 8px;
+    in property <bool> sidebar;
+    callback pressed;
+    out property <bool> focused: fs.has-focus;
+
+    accessible-role: button;
+    accessible-label: label;
+    accessible-action-default => {
+        pressed();
+    }
+
+    border-radius: radius;
+    background: active ? Theme.selected : (ta.has-hover ? Theme.hover : transparent);
+    border-width: fs.has-focus ? 2px : 0px;
+    border-color: Theme.accent;
+
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.pressed();
+        }
+    }
+
+    fs := FocusScope {
+        x: 0;
+        width: 0px;
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == Key.Space) {
+                root.pressed();
+                return accept;
+            }
+            return reject;
+        }
+        changed has-focus => {
+            if (self.has-focus) {
+                if (root.sidebar) {
+                    Nav.area = 0;
+                } else {
+                    Nav.reveal(root.absolute-position.x, root.absolute-position.y, root.height);
+                }
+            }
+        }
+    }
+}
+
+component CardView inherits Rectangle {
+    in property <Block> b;
+    property <bool> framed: b.kind == Kind.card;
+
+    background: framed ? Theme.surface : transparent;
+    border-radius: 8px;
+    border-width: framed ? 1px : 0px;
+    border-color: b.border-tone == Tone.normal ? Theme.border : Theme.tone(b.border-tone);
+
+    if b.click >= 0: Pressable {
+        label: b.title;
+        pressed => {
+            Ui.act(b.click);
+        }
+    }
+
+    VerticalLayout {
+        padding: framed ? 14px : 6px;
+        spacing: 6px;
+        HorizontalLayout {
+            spacing: 10px;
+            if b.switch-shown: Switch {
+                checked: b.switch-on;
+                accessible-label: "Enabled: " + b.title;
+                toggled => {
+                    Ui.toggled(b.action, self.checked);
+                }
+                changed has-focus => {
+                    if (self.has-focus) {
+                        Nav.reveal(self.absolute-position.x, self.absolute-position.y, self.height);
+                    }
+                }
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 2px;
+                alignment: center;
+                if b.title != "": Text {
+                    text: b.title;
+                    font-weight: 600;
+                    font-size: b.size == 2 ? 17px : 14px;
+                    color: Theme.fg;
+                    wrap: word-wrap;
+                }
+                for l in b.lines: LineText {
+                    line: l;
+                }
+            }
+            if b.badge != "": Text {
+                text: b.badge;
+                color: Theme.tone(b.badge-tone);
+                font-size: 13px;
+                vertical-alignment: center;
+            }
+            for a in b.actions: BtnView {
+                b: a;
+            }
+        }
+        if b.buttons.length > 0: FlexboxLayout {
+            spacing: 6px;
+            for a in b.buttons: BtnView {
+                b: a;
+            }
+        }
+        if b.progress >= 0: ProgressIndicator {
+            progress: b.progress;
+        }
+    }
+}
+
+component TileView inherits Rectangle {
+    in property <Tile> t;
+    width: 232px;
+    border-radius: 8px;
+    background: Theme.surface;
+    border-width: 1px;
+    border-color: Theme.border;
+
+    Pressable {
+        label: t.title;
+        pressed => {
+            Ui.act(t.action);
+        }
+    }
+
+    VerticalLayout {
+        padding: 8px;
+        spacing: 3px;
+        alignment: start;
+        Rectangle {
+            height: 124px;
+            border-radius: 6px;
+            clip: true;
+            background: Theme.placeholder;
+            if t.has-image: Image {
+                width: parent.width;
+                height: parent.height;
+                source: t.image;
+                image-fit: cover;
+                accessible-role: none;
+            }
+            if !t.has-image && t.placeholder != "": Text {
+                text: t.placeholder;
+                color: Theme.muted;
+                font-size: 12px;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                wrap: word-wrap;
+            }
+        }
+        Text {
+            text: t.title;
+            font-weight: 600;
+            color: Theme.fg;
+            wrap: word-wrap;
+            overflow: elide;
+            max-height: 40px;
+        }
+        for l in t.lines: LineText {
+            line: l;
+            font-size: 12px;
+        }
+    }
+}
+
+component BlockView inherits VerticalLayout {
+    in property <Block> b;
+
+    if b.kind == Kind.heading: Text {
+        text: b.text;
+        font-size: b.size == 2 ? 24px : 18px;
+        font-weight: b.size == 2 ? 700 : 600;
+        color: Theme.fg;
+        wrap: word-wrap;
+        accessible-role: text;
+    }
+    if b.kind == Kind.text: Text {
+        text: b.text;
+        color: Theme.tone(b.tone);
+        font-size: b.tone == Tone.muted ? 13px : 14px;
+        wrap: word-wrap;
+    }
+    if b.kind == Kind.buttons: FlexboxLayout {
+        spacing: 6px;
+        for a in b.buttons: BtnView {
+            b: a;
+        }
+    }
+    if b.kind == Kind.card || b.kind == Kind.row: CardView {
+        b: b;
+    }
+    if b.kind == Kind.input: HorizontalLayout {
+        spacing: 8px;
+        if b.title != "": Text {
+            text: b.title;
+            color: Theme.muted;
+            vertical-alignment: center;
+        }
+        LineEdit {
+            text: b.value;
+            placeholder-text: b.placeholder;
+            accessible-label: b.placeholder;
+            horizontal-stretch: 1;
+            edited(text) => {
+                Ui.edited(b.key, text);
+            }
+            accepted(text) => {
+                Ui.submitted(b.key, text);
+            }
+            changed has-focus => {
+                if (self.has-focus) {
+                    Nav.reveal(self.absolute-position.x, self.absolute-position.y, self.height);
+                }
+            }
+        }
+        for a in b.actions: BtnView {
+            b: a;
+        }
+    }
+    if b.kind == Kind.multiline: TextEdit {
+        text: b.value;
+        placeholder-text: b.placeholder;
+        height: 120px;
+        wrap: word-wrap;
+        edited(text) => {
+            Ui.edited(b.key, text);
+        }
+    }
+    if b.kind == Kind.choice: HorizontalLayout {
+        spacing: 10px;
+        alignment: start;
+        Text {
+            text: b.title;
+            color: Theme.fg;
+            vertical-alignment: center;
+        }
+        ComboBox {
+            model: b.options;
+            current-index: b.selected;
+            min-width: 220px;
+            accessible-label: b.title;
+            selected => {
+                Ui.chose(b.action, self.current-index);
+            }
+            changed has-focus => {
+                if (self.has-focus) {
+                    Nav.reveal(self.absolute-position.x, self.absolute-position.y, self.height);
+                }
+            }
+        }
+    }
+    if b.kind == Kind.check: CheckBox {
+        text: b.text;
+        checked: b.checked;
+        toggled => {
+            Ui.toggled(b.action, self.checked);
+        }
+        changed has-focus => {
+            if (self.has-focus) {
+                Nav.reveal(self.absolute-position.x, self.absolute-position.y, self.height);
+            }
+        }
+    }
+    if b.kind == Kind.images: FlexboxLayout {
+        spacing: 8px;
+        for img in b.images: Rectangle {
+            // Screenshots are a strip of 150px-high previews; description images keep their size up to 640px wide.
+            property <length> wanted-height: b.size > 0 ? min(img.height * 1px, 480px) : 150px;
+            width: min(640px, self.wanted-height * img.width / max(1, img.height));
+            height: self.width * img.height / max(1, img.width);
+            border-radius: 6px;
+            clip: true;
+            Image {
+                source: img;
+                width: parent.width;
+                height: parent.height;
+                image-fit: contain;
+                accessible-role: none;
+            }
+        }
+    }
+    if b.kind == Kind.rich: StyledText {
+        text: b.rich;
+        default-color: b.tone == Tone.muted ? Theme.muted : Theme.fg;
+        default-font-size: b.size == 3 ? 20px : (b.size == 2 ? 17px : (b.size == 1 ? 15px : 14px));
+        link-color: Theme.accent;
+        selectable: true;
+        link-clicked(url) => {
+            Ui.open-link(url);
+        }
+    }
+    if b.kind == Kind.tiles: FlexboxLayout {
+        spacing: 12px;
+        for t in b.tiles: TileView {
+            t: t;
+        }
+    }
+    if b.kind == Kind.mono: Rectangle {
+        background: Theme.placeholder;
+        border-radius: 6px;
+        VerticalLayout {
+            padding: 8px;
+            Text {
+                text: b.text;
+                font-family: "monospace";
+                font-size: 12px;
+                color: Theme.tone(b.tone);
+                wrap: word-wrap;
+            }
+        }
+    }
+    if b.kind == Kind.divider: Rectangle {
+        height: 1px;
+        background: Theme.border;
+    }
+}
+
+component Blocks inherits VerticalLayout {
+    in property <[Block]> blocks;
+    spacing: 10px;
+    for blk in blocks: BlockView {
+        b: blk;
+    }
+}
+
+component PageScroll inherits ScrollView {
+    in property <[Block]> blocks;
+    in property <length> pad: 24px;
+    in property <string> page-id;
+    property <int> seq: Nav.seq;
+
+    changed page-id => {
+        self.content-y = 0;
+    }
+    changed seq => {
+        // Only follow elements inside this scroll view.
+        if (Nav.x >= self.absolute-position.x && Nav.x < self.absolute-position.x + self.width
+            && Nav.y >= self.absolute-position.y + self.content-y - 1px
+            && Nav.y <= self.absolute-position.y + self.content-y + self.content-height) {
+            if (Nav.y < self.absolute-position.y) {
+                self.content-y = min(0px, self.content-y + (self.absolute-position.y - Nav.y) + 16px);
+            } else if (Nav.y + Nav.h > self.absolute-position.y + self.visible-height) {
+                self.content-y = max(self.visible-height - self.content-height, self.content-y - (Nav.y + Nav.h - self.absolute-position.y - self.visible-height) - 16px);
+            }
+        }
+    }
+
+    VerticalLayout {
+        padding-left: pad;
+        padding-right: pad;
+        padding-top: 16px;
+        padding-bottom: 24px;
+        alignment: start;
+        Blocks {
+            blocks: root.blocks;
+        }
+    }
+}
+
+component Confirm inherits Rectangle {
+    in property <string> title;
+    in property <string> message;
+    in property <string> ok-label;
+    in property <int> ok-action;
+    in property <int> cancel-action;
+
+    background: #00000099;
+    TouchArea { }
+    FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.Escape) {
+                Ui.act(root.cancel-action);
+                return accept;
+            }
+            return reject;
+        }
+        Rectangle {
+            width: min(520px, root.width - 48px);
+            height: box.preferred-height;
+            background: Theme.overlay;
+            border-radius: 10px;
+            border-width: 1px;
+            border-color: Theme.border;
+            accessible-role: groupbox;
+            accessible-label: root.title;
+            box := VerticalLayout {
+                padding: 20px;
+                spacing: 12px;
+                Text {
+                    text: root.title;
+                    font-size: 18px;
+                    font-weight: 600;
+                    color: Theme.fg;
+                    wrap: word-wrap;
+                }
+                Text {
+                    text: root.message;
+                    color: Theme.fg;
+                    wrap: word-wrap;
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: end;
+                    cancel := Button {
+                        text: "Cancel";
+                        clicked => {
+                            Ui.act(root.cancel-action);
+                        }
+                    }
+                    Button {
+                        text: root.ok-label;
+                        primary: true;
+                        clicked => {
+                            Ui.act(root.ok-action);
+                        }
+                    }
+                }
+            }
+        }
+        init => {
+            cancel.focus();
+        }
+    }
+}
+
+export component AppWindow inherits Window {
+    title: "SUMM — Smash Ultimate Mod Manager";
+    preferred-width: 1280px;
+    preferred-height: 820px;
+    min-width: 900px;
+    min-height: 600px;
+    background: Theme.bg;
+    default-font-size: 14px;
+
+    in property <[NavItem]> nav;
+    in property <string> status-1;
+    in property <string> status-2;
+    in property <string> status-3;
+    in property <bool> show-sidebar: true;
+
+    in property <string> page-id;
+    in property <string> page-title;
+    in property <string> page-subtitle;
+    in property <[Btn]> page-actions;
+    in property <string> header-input-key;
+    in property <string> header-input-value;
+    in property <string> header-input-placeholder;
+    in property <[Block]> blocks;
+    in property <[Block]> side;
+    in property <bool> has-side;
+    in property <[Btn]> footer-left;
+    in property <[Btn]> footer-right;
+    in property <length> content-max-width: 0px;
+
+    in property <[Toast]> toasts;
+    in property <[TaskItem]> tasks;
+
+    in property <bool> confirm-shown;
+    in property <string> confirm-title;
+    in property <string> confirm-message;
+    in property <string> confirm-ok-label;
+    in property <int> confirm-ok-action;
+    in property <int> confirm-cancel-action;
+
+    init => {
+        Theme.system-dark = Palette.color-scheme == ColorScheme.dark;
+        root-scope.focus();
+    }
+
+    // Called by Rust after the page was replaced. If the focus was on the page, the focused
+    // element is gone: continue at the start of the content so keys and controllers keep working.
+    public function page-changed() {
+        if (Nav.area == 1 && !Nav.search-pending) {
+            content-start.focus();
+        }
+    }
+
+    // The application theme drives the standard widgets too.
+    public function apply-theme(mode: int) {
+        Theme.mode = mode;
+        if (mode == 1) {
+            Palette.color-scheme = ColorScheme.light;
+        } else if (mode >= 2) {
+            Palette.color-scheme = ColorScheme.dark;
+        } else {
+            Palette.color-scheme = ColorScheme.unknown;
+        }
+    }
+
+    root-scope := FocusScope {
+        capture-key-pressed(event) => {
+            if (event.modifiers.control && !event.modifiers.alt) {
+                if (event.text >= "1" && event.text <= "8" && event.text.character-count == 1) {
+                    Ui.shortcut("go:" + event.text);
+                    return accept;
+                }
+                if (event.text == "f" || event.text == "F") {
+                    Ui.shortcut("search");
+                    return accept;
+                }
+                if (event.text == "r" || event.text == "R") {
+                    Ui.shortcut("refresh");
+                    return accept;
+                }
+                if (event.text == Key.Tab) {
+                    Ui.shortcut(event.modifiers.shift ? "prev-section" : "next-section");
+                    return accept;
+                }
+                if (event.text == Key.Backtab) {
+                    Ui.shortcut("prev-section");
+                    return accept;
+                }
+            }
+            if (event.text == Key.F5) {
+                Ui.shortcut("refresh");
+                return accept;
+            }
+            return reject;
+        }
+        key-pressed(event) => {
+            if (event.text == Key.Escape) {
+                Ui.shortcut("back");
+                return accept;
+            }
+            return reject;
+        }
+
+        HorizontalLayout {
+            if root.show-sidebar: Rectangle {
+                width: 210px;
+                background: Theme.sidebar;
+                VerticalLayout {
+                    padding: 12px;
+                    spacing: 2px;
+                    VerticalLayout {
+                        padding-bottom: 12px;
+                        padding-left: 6px;
+                        Text {
+                            text: "SUMM";
+                            font-size: 18px;
+                            font-weight: 700;
+                            color: Theme.fg;
+                        }
+                        Text {
+                            text: "Smash Ultimate Mod Manager";
+                            font-size: 12px;
+                            color: Theme.muted;
+                        }
+                    }
+                    for item[i] in root.nav: Pressable {
+                        label: item.label;
+                        active: item.selected;
+                        radius: 6px;
+                        height: 34px;
+                        sidebar: true;
+                        accessible-description: item.hint;
+                        pressed => {
+                            Ui.nav(i);
+                        }
+                        Rectangle {
+                            x: 0;
+                            width: 3px;
+                            height: parent.height - 14px;
+                            y: 7px;
+                            border-radius: 1.5px;
+                            background: item.selected ? Theme.accent : transparent;
+                        }
+                        Text {
+                            x: 12px;
+                            text: item.label;
+                            color: Theme.fg;
+                            vertical-alignment: center;
+                            height: parent.height;
+                            font-weight: item.selected ? 600 : 400;
+                        }
+                    }
+                    Rectangle {
+                        vertical-stretch: 1;
+                    }
+                    VerticalLayout {
+                        padding-left: 6px;
+                        spacing: 2px;
+                        Text {
+                            text: root.status-1;
+                            font-size: 12px;
+                            color: Theme.muted;
+                            wrap: word-wrap;
+                        }
+                        Text {
+                            text: root.status-2;
+                            font-size: 12px;
+                            color: Theme.muted;
+                            wrap: word-wrap;
+                        }
+                        if root.status-3 != "": Text {
+                            text: root.status-3;
+                            font-size: 12px;
+                            color: Theme.danger;
+                            wrap: word-wrap;
+                        }
+                    }
+                }
+                Rectangle {
+                    x: parent.width - 1px;
+                    width: 1px;
+                    background: Theme.border;
+                }
+            }
+
+            VerticalLayout {
+                horizontal-stretch: 1;
+                content-start := FocusScope {
+                    height: 0px;
+                    focus-on-tab-navigation: false;
+                    accessible-role: none;
+                }
+                // Header
+                Rectangle {
+                    vertical-stretch: 0;
+                    VerticalLayout {
+                        HorizontalLayout {
+                            padding-left: 24px;
+                            padding-right: 24px;
+                            padding-top: 14px;
+                            padding-bottom: 14px;
+                            spacing: 8px;
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                alignment: center;
+                                Text {
+                                    text: root.page-title;
+                                    font-size: 20px;
+                                    font-weight: 600;
+                                    color: Theme.fg;
+                                    wrap: word-wrap;
+                                    accessible-role: text;
+                                }
+                                if root.page-subtitle != "": Text {
+                                    text: root.page-subtitle;
+                                    font-size: 13px;
+                                    color: Theme.muted;
+                                    wrap: word-wrap;
+                                }
+                            }
+                            if root.header-input-key == "search": LineEdit {
+                                property <bool> focus-request: Nav.search-pending;
+                                changed focus-request => {
+                                    if (Nav.search-pending) {
+                                        Nav.search-pending = false;
+                                        self.focus();
+                                    }
+                                }
+                                init => {
+                                    if (Nav.search-pending) {
+                                        Nav.search-pending = false;
+                                        self.focus();
+                                    }
+                                }
+                                changed has-focus => {
+                                    if (self.has-focus) {
+                                        Nav.area = 1;
+                                    }
+                                }
+                                width: 300px;
+                                text: root.header-input-value;
+                                placeholder-text: root.header-input-placeholder;
+                                accessible-label: root.header-input-placeholder;
+                                edited(text) => {
+                                    Ui.edited("search", text);
+                                }
+                                accepted(text) => {
+                                    Ui.submitted("search", text);
+                                }
+                            }
+                            if root.header-input-key == "mod-filter": LineEdit {
+                                width: 240px;
+                                text: root.header-input-value;
+                                placeholder-text: root.header-input-placeholder;
+                                accessible-label: root.header-input-placeholder;
+                                edited(text) => {
+                                    Ui.edited("mod-filter", text);
+                                }
+                            }
+                            for a in root.page-actions: BtnView {
+                                b: a;
+                                reveal: false;
+                            }
+                        }
+                        Rectangle {
+                            height: 1px;
+                            background: Theme.border;
+                        }
+                    }
+                }
+                // Content
+                HorizontalLayout {
+                    vertical-stretch: 1;
+                    PageScroll {
+                        horizontal-stretch: 1;
+                        // A narrower, centred column when the page asks for one (the setup wizard).
+                        pad: root.content-max-width > 0 ? max(24px, (self.width - root.content-max-width) / 2) : 24px;
+                        blocks: root.blocks;
+                        page-id: root.page-id;
+                    }
+                    if root.has-side: Rectangle {
+                        width: 1px;
+                        background: Theme.border;
+                    }
+                    if root.has-side: PageScroll {
+                        width: 400px;
+                        pad: 16px;
+                        blocks: root.side;
+                        page-id: root.page-id;
+                    }
+                }
+                // Footer (wizard)
+                if root.footer-left.length > 0 || root.footer-right.length > 0: Rectangle {
+                    vertical-stretch: 0;
+                    VerticalLayout {
+                        Rectangle {
+                            height: 1px;
+                            background: Theme.border;
+                        }
+                        HorizontalLayout {
+                            padding-left: 24px;
+                            padding-right: 24px;
+                            padding-top: 12px;
+                            padding-bottom: 12px;
+                            spacing: 8px;
+                            for a in root.footer-left: BtnView {
+                                b: a;
+                                reveal: false;
+                            }
+                            Rectangle {
+                                horizontal-stretch: 1;
+                            }
+                            for a in root.footer-right: BtnView {
+                                b: a;
+                                reveal: false;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Tasks and toasts
+        VerticalLayout {
+            x: root.width - 400px;
+            width: 384px;
+            height: self.preferred-height;
+            // Above the wizard's footer buttons when they are shown.
+            y: root.height - self.height - (root.footer-left.length > 0 || root.footer-right.length > 0 ? 72px : 16px);
+            spacing: 8px;
+            for task in root.tasks: Rectangle {
+                background: Theme.overlay;
+                border-radius: 8px;
+                border-width: 1px;
+                border-color: Theme.border;
+                VerticalLayout {
+                    padding: 12px;
+                    spacing: 6px;
+                    Text {
+                        text: task.label;
+                        color: Theme.fg;
+                        font-size: 13px;
+                        wrap: word-wrap;
+                    }
+                    ProgressIndicator {
+                        progress: task.progress;
+                        indeterminate: task.progress < 0;
+                    }
+                }
+            }
+            for toast in root.toasts: Rectangle {
+                background: Theme.overlay;
+                border-radius: 8px;
+                border-width: 1px;
+                border-color: toast.tone == Tone.normal ? Theme.border : Theme.tone(toast.tone);
+                accessible-role: text;
+                accessible-label: toast.text;
+                TouchArea {
+                    clicked => {
+                        Ui.dismiss-toast(toast.id);
+                    }
+                }
+                HorizontalLayout {
+                    padding: 12px;
+                    spacing: 10px;
+                    Rectangle {
+                        width: 4px;
+                        border-radius: 2px;
+                        background: toast.tone == Tone.normal ? Theme.accent : Theme.tone(toast.tone);
+                    }
+                    Text {
+                        horizontal-stretch: 1;
+                        text: toast.text;
+                        color: Theme.fg;
+                        font-size: 13px;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+        }
+
+        if root.confirm-shown: Confirm {
+            width: root.width;
+            height: root.height;
+            title: root.confirm-title;
+            message: root.confirm-message;
+            ok-label: root.confirm-ok-label;
+            ok-action: root.confirm-ok-action;
+            cancel-action: root.confirm-cancel-action;
+        }
+    }
+}

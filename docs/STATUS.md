@@ -18,13 +18,20 @@ Last updated 2026-12-13.
   - Setup accepted a granted folder that has an `sdmc` subfolder.
   - A local ZIP went through the full cycle in that folder via SAF: plan, install, disable, enable, verify (detected a changed file), uninstall (kept the changed file in `.summ/kept`).
   - The OLED theme works, and gamepad keys work: D-pad focus, A, L1/R1.
-- **Desktop (Windows)**: builds and starts cleanly (log checked). The UI has not been reviewed visually.
+- **Desktop (Windows), Slint frontend**: builds without warnings. Every screen was reviewed in screenshots rendered by the app itself (Slint software renderer, `screenshots` feature, see `apps/desktop/src/shots.rs`), against a scratch data folder and a fake Eden folder:
+  - Setup wizard: detection, choosing a folder by path, choosing the game version manually, framework recommendations.
+  - Discover with live GameBanana feeds, search, preview images and the category list; a mod page with its image gallery, files, requirements, description (links and formatting) and permissions.
+  - A local ZIP through plan → install → disable → verify, and the uninstall confirmation (cancelled with Esc).
+  - Profiles, Downloads, Frameworks, Emulator Setup, Settings and Diagnostics; the light, dark and OLED themes.
+  - Keyboard: Ctrl+1…8, Ctrl+F, Enter to search, Tab through a page (the page scrolls to follow focus), Esc.
 
 ## Untested
 
 - Eden itself, on Android and desktop: Eden was not installed on any test device. The real Eden DocumentsProvider and the emulator actually loading the installed mods are both unconfirmed.
 - Real Android hardware (AYN Thor, other arm64 handhelds); the arm64 APK is built but has not been run.
-- Linux, Steam Deck and macOS builds.
+- Linux, Steam Deck and macOS builds. On Linux, Slint and the file dialogs need system libraries (fontconfig, xkbcommon, Wayland/X11); which packages a fresh system needs has not been checked.
+- The desktop app in a real window (the GPU renderer, femtovg) was not inspected; the screenshots above use Slint's software renderer. Native file dialogs (rfd), the clipboard and controller input were not exercised.
+- Screen readers: Slint exposes widgets through AccessKit; no screen reader was tried.
 - Installing frameworks (Skyline/ARCropolis/Ozone/Smashline): this would download release archives, so it was not run during development. Resolution and checksum logic are unit-tested only.
 - Downloading mods from GameBanana end to end.
 

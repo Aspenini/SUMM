@@ -2,36 +2,19 @@
 
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+slint::include_modules!();
+
 mod app;
-mod assets;
 mod gamepad;
+mod images;
+#[cfg(feature = "screenshots")]
+mod shots;
+mod ui;
 mod views;
 
-use gpui::*;
-use gpui_component::{Root, Theme};
-use summ_engine::summ_core::model::ThemeMode;
-use summ_engine::{AppPaths, Engine, EngineConfig};
+use std::time::Duration;
 
-/// Applies a SUMM theme. OLED is the dark theme with pure black surfaces.
-pub fn apply_theme(mode: ThemeMode, window: Option<&mut Window>, cx: &mut App) {
-    match mode {
-        ThemeMode::System => Theme::sync_system_appearance(window, cx),
-        ThemeMode::Light => Theme::change(gpui_component::ThemeMode::Light, window, cx),
-        ThemeMode::Dark | ThemeMode::Oled => Theme::change(gpui_component::ThemeMode::Dark, window, cx),
-    }
-    if mode == ThemeMode::Oled {
-        let t = Theme::global_mut(cx);
-        let black = hsla(0., 0., 0., 1.);
-        t.colors.background = black;
-        t.colors.sidebar = black;
-        t.colors.popover = hsla(0., 0., 0.06, 1.);
-        t.colors.title_bar = black;
-        t.colors.tab_bar = black;
-        t.colors.list = black;
-        t.colors.table = black;
-    }
-    cx.refresh_windows();
-}
+use summ_engine::{AppPaths, Engine, EngineConfig};
 
 fn main() {
     tracing_subscriber::fmt().with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into())).init();
@@ -45,28 +28,33 @@ fn main() {
     };
     let pad = gamepad::start();
 
-    Application::new().with_assets(assets::Assets).run(move |cx: &mut App| {
-        gpui_component::init(cx);
-        app::bind_keys(cx);
-        let theme = engine.settings().theme;
-        let bounds = Bounds::centered(None, size(px(1280.), px(820.)), cx);
-        let opts = WindowOptions {
-            window_bounds: Some(WindowBounds::Windowed(bounds)),
-            titlebar: Some(TitlebarOptions { title: Some("SUMM — Smash Ultimate Mod Manager".into()), ..Default::default() }),
-            window_min_size: Some(size(px(900.), px(600.))),
-            app_id: Some("dev.summ.desktop".into()),
-            ..Default::default()
-        };
-        let engine = engine.clone();
-        let res = cx.open_window(opts, move |window, cx| {
-            apply_theme(theme, Some(window), cx);
-            let view = cx.new(|cx| app::SummApp::new(engine, pad, window, cx));
-            cx.new(|cx| Root::new(view, window, cx))
-        });
-        if let Err(e) = res {
+    #[cfg(feature = "screenshots")]
+    let shots = std::env::var("SUMM_SHOTS").ok().map(|script| (shots::install(), script));
+
+    let window = match AppWindow::new() {
+        Ok(w) => w,
+        Err(e) => {
             eprintln!("could not open the window: {e}");
-            cx.quit();
+            std::process::exit(1);
         }
-        cx.activate(true);
-    });
+    };
+    app::App::install(engine, pad, &window);
+
+    // Engine events, controller input and toast expiry.
+    let timer = slint::Timer::default();
+    timer.start(slint::TimerMode::Repeated, Duration::from_millis(50), || app::with_app(|a| a.pump()));
+
+    #[cfg(feature = "screenshots")]
+    if let Some((headless, script)) = shots {
+        let script = std::fs::read_to_string(&script).expect("SUMM_SHOTS script");
+        let out = std::path::PathBuf::from(std::env::var("SUMM_SHOTS_OUT").unwrap_or_else(|_| "shots".into()));
+        let _ = window.show();
+        shots::run(&headless, &script, &out);
+        return;
+    }
+
+    if let Err(e) = window.run() {
+        eprintln!("SUMM stopped with an error: {e}");
+        std::process::exit(1);
+    }
 }

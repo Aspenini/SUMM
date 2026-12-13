@@ -1,6 +1,6 @@
 //! Shared primitives for Smash Ultimate Mod Manager (SUMM).
 //!
-//! Everything a frontend displays is expressed with the types in [`model`]; both the GPUI
+//! Everything a frontend displays is expressed with the types in [`model`]; both the Slint
 //! desktop frontend and the Android frontend (through UniFFI) consume these exact types.
 
 pub mod error;

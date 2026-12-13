@@ -1,5 +1,5 @@
 //! Controller input. A background thread reads gamepads through gilrs and forwards
-//! navigation commands to the UI thread.
+//! navigation commands to the UI thread, which turns them into key presses.
 
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
@@ -8,8 +8,12 @@ use gilrs::{Axis, Button, EventType, Gilrs};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PadCommand {
+    /// Focus the previous / next control (Shift+Tab / Tab).
     Prev,
     Next,
+    /// Arrow keys, for lists and open drop-downs.
+    Up,
+    Down,
     Activate,
     Back,
     PrevSection,
@@ -54,6 +58,20 @@ fn run(tx: Sender<PadCommand>) {
                     Button::Start => Some(PadCommand::Menu),
                     _ => None,
                 },
+                EventType::AxisChanged(Axis::RightStickY, v, _) => {
+                    let dir = if v > 0.6 { Some(PadCommand::Up) } else if v < -0.6 { Some(PadCommand::Down) } else { None };
+                    match dir {
+                        Some(d) if held.map(|(h, _)| h) != Some(d) => {
+                            held = Some((d, Instant::now()));
+                            Some(d)
+                        }
+                        None if matches!(held, Some((PadCommand::Up | PadCommand::Down, _))) => {
+                            held = None;
+                            None
+                        }
+                        _ => None,
+                    }
+                }
                 EventType::AxisChanged(Axis::LeftStickY, v, _) => {
                     let dir = if v > 0.6 { Some(PadCommand::Prev) } else if v < -0.6 { Some(PadCommand::Next) } else { None };
                     match dir {
@@ -61,7 +79,7 @@ fn run(tx: Sender<PadCommand>) {
                             held = Some((d, Instant::now()));
                             Some(d)
                         }
-                        None => {
+                        None if matches!(held, Some((PadCommand::Prev | PadCommand::Next, _))) => {
                             held = None;
                             None
                         }

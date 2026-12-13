@@ -43,6 +43,11 @@ desktop:
 desktop-with dir:
     cargo run -p summ-desktop --config "env.SUMM_DATA_DIR='{{dir}}'"
 
+# Render desktop screenshots headlessly from a script (commands are listed in apps/desktop/src/shots.rs),
+# e.g. `just desktop-shots shots.txt target/shots target/dev-data`
+desktop-shots script out dir:
+    cargo run -p summ-desktop --features screenshots --config "env.SUMM_SHOTS='{{script}}'" --config "env.SUMM_SHOTS_OUT='{{out}}'" --config "env.SUMM_DATA_DIR='{{dir}}'"
+
 # Build the desktop app (release)
 desktop-release:
     cargo build -p summ-desktop --release

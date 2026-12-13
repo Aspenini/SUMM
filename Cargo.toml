@@ -67,7 +67,6 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "fs", "io-util"] }
 tokio-util = "0.7"
-futures = "0.3"
 reqwest = { version = "0.12.28", default-features = false, features = ["rustls-tls", "json", "stream", "gzip", "http2", "charset"] }
 rusqlite = { version = "0.38", features = ["bundled"] }
 zip = { version = "9.6", default-features = false, features = ["deflate", "deflate64", "lzma", "xz", "time"] }
@@ -81,7 +80,6 @@ semver = { version = "1", features = ["serde"] }
 regex = "1"
 url = "2"
 uuid = { version = "1", features = ["v4", "serde"] }
-time = { version = "0.3", features = ["formatting", "macros"] }
 tempfile = "3"
 parking_lot = "0.12"
 scraper = "0.29"

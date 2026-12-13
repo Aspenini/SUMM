@@ -1,13 +1,10 @@
 //! Framework manager: status, compatibility-resolved versions and installation.
 
-use gpui::prelude::FluentBuilder;
-use gpui::*;
-use gpui_component::button::{Button, ButtonVariants};
-use gpui_component::checkbox::Checkbox;
-use gpui_component::{ActiveTheme, Disableable, Selectable, Sizable, h_flex, v_flex};
 use summ_engine::summ_core::model::*;
 
-use crate::app::{SummApp, ToastLevel, card, fmt_bytes, header, muted, small_button, status_color};
+use crate::Tone;
+use crate::app::{App, ToastLevel, fmt_bytes, status_tone};
+use crate::ui::{Card, Ui};
 
 pub fn support_label(s: SupportStatus) -> &'static str {
     match s {
@@ -29,223 +26,194 @@ pub fn state_label(s: InstalledState) -> &'static str {
     }
 }
 
-impl SummApp {
-    pub fn install_resolved(&mut self, cx: &mut Context<Self>) {
+impl App {
+    pub fn install_resolved(&mut self) {
         let Some(r) = self.resolved.clone() else { return };
         let replace = self.replace_manual;
         self.run(
             "fw-install",
-            cx,
             move |e| e.install_frameworks(r.selections, replace),
-            |this, w, cx| {
-                this.toast(ToastLevel::Success, "Frameworks installed");
-                this.toast_all(ToastLevel::Info, w);
-                this.load_frameworks(cx);
+            |a, w| {
+                a.toast(ToastLevel::Success, "Frameworks installed");
+                a.toast_all(ToastLevel::Info, w);
+                a.load_frameworks();
             },
         );
     }
 
     /// The candidate list with version choice (advanced mode). Shared with the setup wizard.
-    pub fn render_candidates(&mut self, cx: &mut Context<Self>) -> AnyElement {
-        let t = cx.theme().clone();
+    pub fn candidates(&mut self, ui: &mut Ui) {
         let Some(r) = self.resolved.clone() else {
-            return v_flex().child(muted(if self.is_busy("resolve") { "Checking compatibility…" } else { "Compatibility not checked yet." }, cx)).into_any_element();
+            ui.muted(if self.is_busy("resolve") { "Checking compatibility…" } else { "Compatibility not checked yet." });
+            return;
         };
         let advanced = self.fw_mode == SetupMode::Advanced;
-        let mut col = v_flex().gap_2();
-        col = col.child(muted(
-            format!(
-                "Smash {} · {} {} · {:?} · manifest revision {}",
-                r.game_version,
-                r.emulator_backend,
-                r.emulator_version.clone().unwrap_or_else(|| "(version unknown)".into()),
-                r.os,
-                r.manifest_revision
-            ),
-            cx,
+        ui.muted(format!(
+            "Smash {} · {} {} · {:?} · manifest revision {}",
+            r.game_version,
+            r.emulator_backend,
+            r.emulator_version.clone().unwrap_or_else(|| "(version unknown)".into()),
+            r.os,
+            r.manifest_revision
         ));
         for b in &r.blocking_issues {
-            col = col.child(div().text_sm().text_color(t.danger).child(b.clone()));
+            ui.text(b.clone(), Tone::Danger);
         }
         for w in &r.warnings {
-            col = col.child(div().text_sm().text_color(t.warning).child(w.clone()));
+            ui.text(w.clone(), Tone::Warning);
         }
-        for (i, c) in r.selections.iter().enumerate() {
-            let alts: Vec<FrameworkCandidate> = r.alternatives.iter().filter(|a| a.framework_id == c.framework_id).cloned().collect();
-            let mut versions = h_flex().gap_1().flex_wrap();
+        for c in &r.selections {
+            let fid = c.framework_id.clone();
+            let mut card = Card::new(format!("{} {}", c.name, c.version))
+                .badge(support_label(c.status), status_tone(c.status))
+                .muted(format!("{} · {}", c.asset_name, fmt_bytes(c.size)));
+            for n in &c.notes {
+                card = card.muted(n.clone());
+            }
+            if c.sha256.is_none() {
+                card = card.tone("No pinned checksum — SUMM will not install this release.", Tone::Danger);
+            }
+            for (k, url) in c.evidence.iter().enumerate() {
+                let u = url.clone();
+                let b = ui.btn(if k == 0 { "Evidence".to_string() } else { format!("Evidence {}", k + 1) }, move |_| {
+                    let _ = summ_engine::open_external(&u);
+                });
+                card = card.button(b);
+            }
+            if advanced && !c.recommended {
+                let fid = fid.clone();
+                let b = ui.btn("Remove", move |a| {
+                    a.fw_extra.retain(|x| x != &fid);
+                    a.fw_choice.remove(&fid);
+                    a.load_resolved();
+                });
+                card = card.action(b);
+            }
+            ui.card(card);
             if advanced {
                 let mut all = vec![c.clone()];
-                all.extend(alts.into_iter().filter(|a| a.version != c.version));
-                for (j, a) in all.into_iter().enumerate() {
-                    let fid = a.framework_id.clone();
-                    let ver = a.version.clone();
-                    let selected = a.version == c.version;
-                    versions = versions.child(
-                        Button::new(SharedString::from(format!("ver-{i}-{j}")))
-                            .xsmall()
-                            .when(!selected, |b| b.ghost())
-                            .selected(selected)
-                            .label(format!("{} ({})", a.version, support_label(a.status)))
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.fw_choice.insert(fid.clone(), ver.clone());
-                                this.load_resolved(cx);
-                            })),
-                    );
-                }
+                all.extend(r.alternatives.iter().filter(|a| a.framework_id == c.framework_id && a.version != c.version).cloned());
+                let options: Vec<String> = all.iter().map(|a| format!("{} ({}){}", a.version, support_label(a.status), if a.sha256.is_none() { " — no checksum" } else { "" })).collect();
+                let versions: Vec<String> = all.iter().map(|a| a.version.clone()).collect();
+                ui.choice(&format!("{} version", c.name), options, Some(0), move |a, i| {
+                    if let Some(v) = versions.get(i) {
+                        a.fw_choice.insert(fid.clone(), v.clone());
+                        a.load_resolved();
+                    }
+                });
             }
-            let fid = c.framework_id.clone();
-            col = col.child(
-                card(cx)
-                    .child(
-                        h_flex()
-                            .gap_2()
-                            .child(div().flex_1().font_weight(FontWeight::MEDIUM).child(format!("{} {}", c.name, c.version)))
-                            .child(div().text_sm().text_color(status_color(c.status, cx)).child(support_label(c.status)))
-                            .when(advanced && !c.recommended, |h| {
-                                h.child(small_button(SharedString::from(format!("drop-{i}")), "Remove").on_click(cx.listener(move |this, _, _, cx| {
-                                    this.fw_extra.retain(|x| x != &fid);
-                                    this.fw_choice.remove(&fid);
-                                    this.load_resolved(cx);
-                                })))
-                            }),
-                    )
-                    .child(muted(format!("{} · {}", c.asset_name, fmt_bytes(c.size)), cx))
-                    .children(c.notes.iter().map(|n| muted(n.clone(), cx)))
-                    .when(c.sha256.is_none(), |d| d.child(div().text_sm().text_color(t.danger).child("No pinned checksum — SUMM will not install this release.")))
-                    .child(h_flex().gap_2().children(c.evidence.iter().enumerate().map(|(k, url)| {
-                        let u = url.clone();
-                        div()
-                            .id(SharedString::from(format!("ev-{i}-{k}")))
-                            .text_xs()
-                            .text_color(t.link)
-                            .cursor_pointer()
-                            .child(if k == 0 { "Evidence".to_string() } else { format!("Evidence {}", k + 1) })
-                            .on_click(move |_, _, cx| cx.open_url(&u))
-                    })))
-                    .when(advanced, |d| d.child(versions)),
-            );
         }
         if advanced {
             // Optional frameworks not selected yet.
             let mut optional: Vec<FrameworkCandidate> = r.alternatives.iter().filter(|a| !r.selections.iter().any(|s| s.framework_id == a.framework_id)).cloned().collect();
             optional.dedup_by(|a, b| a.framework_id == b.framework_id);
-            for (i, o) in optional.into_iter().enumerate() {
+            for o in optional {
                 let fid = o.framework_id.clone();
-                col = col.child(
-                    h_flex()
-                        .gap_2()
-                        .child(div().flex_1().text_sm().child(format!("Add {} ({})", o.name, support_label(o.status))))
-                        .child(small_button(SharedString::from(format!("add-fw-{i}")), "Add").on_click(cx.listener(move |this, _, _, cx| {
-                            if !this.fw_extra.contains(&fid) {
-                                this.fw_extra.push(fid.clone());
-                            }
-                            this.load_resolved(cx);
-                        }))),
-                );
+                let add = ui.btn("Add", move |a| {
+                    if !a.fw_extra.contains(&fid) {
+                        a.fw_extra.push(fid.clone());
+                    }
+                    a.load_resolved();
+                });
+                ui.card(Card::row(format!("Add {}", o.name)).badge(support_label(o.status), status_tone(o.status)).action(add));
             }
         }
         let manual = self.frameworks.iter().any(|f| f.state == InstalledState::Unmanaged);
-        let can_install = r.blocking_issues.is_empty() && !r.selections.is_empty() && self.setup.storage_ok && (!manual || self.replace_manual);
-        col.when(manual, |c| {
-            c.child(
-                Checkbox::new("replace-manual")
-                    .checked(self.replace_manual)
-                    .label("Replace manually installed framework files (they are moved to .summ/replaced, not deleted)")
-                    .on_click(cx.listener(|this, v: &bool, _, cx| {
-                        this.replace_manual = *v;
-                        cx.notify();
-                    })),
-            )
-        })
-        .child(
-            Button::new("fw-install")
-                .primary()
-                .label("Install selected frameworks")
-                .loading(self.is_busy("fw-install"))
-                .disabled(!can_install || self.is_busy("fw-install"))
-                .on_click(cx.listener(|this, _, _, cx| this.install_resolved(cx))),
-        ).into_any_element()
-    }
-
-    pub fn render_frameworks(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        if self.setup.emulator.is_none() {
-            return v_flex().size_full().child(header("Frameworks", None, vec![], cx)).child(div().p_6().child(muted("Choose an emulator in Emulator Setup first.", cx))).into_any_element();
-        }
-        let t = cx.theme().clone();
-        let mut status = v_flex().gap_2();
-        for (i, f) in self.frameworks.clone().into_iter().enumerate() {
-            let color = match f.state {
-                InstalledState::Managed => t.success,
-                InstalledState::NotInstalled => t.muted_foreground,
-                InstalledState::Unmanaged => t.info,
-                _ => t.warning,
-            };
-            let (id1, id2) = (f.framework_id.clone(), f.framework_id.clone());
-            status = status.child(
-                card(cx)
-                    .child(
-                        h_flex()
-                            .gap_2()
-                            .child(div().flex_1().font_weight(FontWeight::MEDIUM).child(format!("{}{}", f.name, f.installed_version.as_ref().map(|v| format!(" {v}")).unwrap_or_default())))
-                            .child(div().text_sm().text_color(color).child(state_label(f.state)))
-                            .when(matches!(f.state, InstalledState::Partial | InstalledState::Modified), |h| {
-                                h.child(small_button(SharedString::from(format!("repair-{i}")), "Repair").on_click(cx.listener(move |this, _, _, cx| {
-                                    let id = id1.clone();
-                                    this.run("fw-repair", cx, move |e| e.repair_framework(&id), |this, w, _| {
-                                        this.toast(ToastLevel::Success, "Repaired");
-                                        this.toast_all(ToastLevel::Info, w);
-                                    });
-                                })))
-                            })
-                            .when(matches!(f.state, InstalledState::Managed | InstalledState::Partial | InstalledState::Modified), |h| {
-                                h.child(Button::new(("fw-uninstall", i)).small().danger().ghost().label("Uninstall").on_click(cx.listener(move |this, _, _, cx| {
-                                    let id = id2.clone();
-                                    this.run("fw-uninstall", cx, move |e| e.uninstall_framework(&id), |this, w, _| {
-                                        this.toast(ToastLevel::Success, "Uninstalled");
-                                        this.toast_all(ToastLevel::Info, w);
-                                    });
-                                })))
-                            }),
-                    )
-                    .children(f.notes.iter().map(|n| muted(n.clone(), cx)))
-                    .when(!f.missing_files.is_empty(), |c| c.child(div().text_sm().text_color(t.warning).child(format!("Missing: {}", f.missing_files.join(", "))))),
+        if manual {
+            ui.check(
+                "Replace manually installed framework files (they are moved to .summ/replaced, not deleted)",
+                self.replace_manual,
+                |a, v| a.replace_manual = v,
             );
         }
+        let can_install = r.blocking_issues.is_empty() && !r.selections.is_empty() && self.setup.storage_ok && (!manual || self.replace_manual);
+        let busy = self.is_busy("fw-install");
+        let install = ui.btn(if busy { "Installing…" } else { "Install selected frameworks" }, |a| a.install_resolved()).primary().enabled(can_install && !busy);
+        ui.buttons(vec![install]);
+    }
+
+    pub fn view_frameworks(&mut self) -> Ui {
+        if let Some(ui) = self.needs_emulator("frameworks", "Frameworks") {
+            return ui;
+        }
+        let mut ui = Ui::new("frameworks", "Frameworks");
+        ui.subtitle("Versions come from SUMM's compatibility manifest. Newer releases are not assumed to work.");
         let mode = self.fw_mode;
-        v_flex()
-            .size_full()
-            .child(header(
-                "Frameworks",
-                Some("Versions come from SUMM's compatibility manifest. Newer releases are not assumed to work.".into()),
-                vec![
-                    Button::new("mode-auto").small().when(mode != SetupMode::Automatic, |b| b.ghost()).selected(mode == SetupMode::Automatic).label("Automatic").on_click(cx.listener(|this, _, _, cx| {
-                        this.fw_mode = SetupMode::Automatic;
-                        this.fw_choice.clear();
-                        this.fw_extra.clear();
-                        this.load_resolved(cx);
-                    }))
-                    .into_any_element(),
-                    Button::new("mode-adv").small().when(mode != SetupMode::Advanced, |b| b.ghost()).selected(mode == SetupMode::Advanced).label("Advanced").on_click(cx.listener(|this, _, _, cx| {
-                        this.fw_mode = SetupMode::Advanced;
-                        this.load_resolved(cx);
-                    }))
-                    .into_any_element(),
-                ],
-                cx,
-            ))
-            .child(
-                v_flex()
-                    .id("fw-scroll")
-                    .flex_1()
-                    .overflow_y_scroll()
-                    .px_6()
-                    .py_4()
-                    .gap_4()
-                    .child(div().text_lg().font_weight(FontWeight::SEMIBOLD).child("On this SD card"))
-                    .child(status)
-                    .child(div().text_lg().font_weight(FontWeight::SEMIBOLD).child("Recommended for your setup"))
-                    .child(self.render_candidates(cx)),
-            )
-            .into_any_element()
+        let auto = ui
+            .btn("Automatic", |a| {
+                a.fw_mode = SetupMode::Automatic;
+                a.fw_choice.clear();
+                a.fw_extra.clear();
+                a.load_resolved();
+            })
+            .selected(mode == SetupMode::Automatic);
+        ui.header_action(auto);
+        let adv = ui
+            .btn("Advanced", |a| {
+                a.fw_mode = SetupMode::Advanced;
+                a.load_resolved();
+            })
+            .selected(mode == SetupMode::Advanced);
+        ui.header_action(adv);
+
+        ui.heading("On this SD card");
+        for f in self.frameworks.clone() {
+            let tone = match f.state {
+                InstalledState::Managed => Tone::Success,
+                InstalledState::NotInstalled => Tone::Muted,
+                InstalledState::Unmanaged => Tone::Info,
+                _ => Tone::Warning,
+            };
+            let mut card = Card::new(format!("{}{}", f.name, f.installed_version.as_ref().map(|v| format!(" {v}")).unwrap_or_default())).badge(state_label(f.state), tone);
+            for n in &f.notes {
+                card = card.muted(n.clone());
+            }
+            if !f.missing_files.is_empty() {
+                card = card.tone(format!("Missing: {}", f.missing_files.join(", ")), Tone::Warning);
+            }
+            if matches!(f.state, InstalledState::Partial | InstalledState::Modified) {
+                let id = f.framework_id.clone();
+                let b = ui.btn("Repair", move |a| {
+                    let id = id.clone();
+                    a.run(
+                        "fw-repair",
+                        move |e| e.repair_framework(&id),
+                        |a, w| {
+                            a.toast(ToastLevel::Success, "Repaired");
+                            a.toast_all(ToastLevel::Info, w);
+                        },
+                    );
+                });
+                card = card.action(b);
+            }
+            if matches!(f.state, InstalledState::Managed | InstalledState::Partial | InstalledState::Modified) {
+                let id = f.framework_id.clone();
+                let name = f.name.clone();
+                let b = ui.btn("Uninstall…", move |a| {
+                    let id = id.clone();
+                    a.ask(
+                        format!("Uninstall {name}?"),
+                        "SUMM removes the files it installed for this framework. Mods that need it stop loading until it is installed again.",
+                        "Uninstall",
+                        move |a| {
+                            let id = id.clone();
+                            a.run(
+                                "fw-uninstall",
+                                move |e| e.uninstall_framework(&id),
+                                |a, w| {
+                                    a.toast(ToastLevel::Success, "Uninstalled");
+                                    a.toast_all(ToastLevel::Info, w);
+                                },
+                            );
+                        },
+                    );
+                });
+                card = card.action(b);
+            }
+            ui.card(card);
+        }
+        ui.heading("Recommended for your setup");
+        self.candidates(&mut ui);
+        ui
     }
 }

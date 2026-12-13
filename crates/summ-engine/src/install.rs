@@ -36,7 +36,11 @@ impl Engine {
             self.progress(task, "Extracting", done, total, "");
             true
         };
-        summ_archives::extract(archive, &dir, &Limits::default(), Some(&mut cb))
+        let r = summ_archives::extract(archive, &dir, &Limits::default(), Some(&mut cb));
+        // Close the progress shown for extraction. A failure is reported through the result,
+        // so the event carries no message.
+        self.emit(EngineEvent::TaskFinished { task_id: task.to_string(), ok: r.is_ok(), message: String::new() });
+        r
     }
 
     fn make_plan(&self, staged: StagedTree, request: InstallRequest, gb_requirements: Vec<summ_core::model::GbRequirement>) -> Result<InstallPlanView> {
