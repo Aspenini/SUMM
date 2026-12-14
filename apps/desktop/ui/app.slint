@@ -78,10 +78,9 @@ export struct TaskItem {
 }
 
 export global Theme {
-    // 0 system, 1 light, 2 dark, 3 OLED black.
-    in-out property <int> mode;
-    in-out property <bool> system-dark;
-    out property <bool> dark: mode == 1 ? false : (mode >= 2 ? true : system-dark);
+    // 1 light, 2 dark, 3 OLED black.
+    in-out property <int> mode: 2;
+    out property <bool> dark: mode != 1;
     out property <color> bg: mode == 3 ? #000000 : (dark ? #1c1c1c : #f7f7f7);
     out property <color> surface: mode == 3 ? #000000 : (dark ? #242424 : #ffffff);
     out property <color> sidebar: mode == 3 ? #000000 : (dark ? #171717 : #eeeeee);
@@ -714,7 +713,7 @@ export component AppWindow inherits Window {
     in property <int> confirm-cancel-action;
 
     init => {
-        Theme.system-dark = Palette.color-scheme == ColorScheme.dark;
+        Palette.color-scheme = ColorScheme.dark;
         root-scope.focus();
     }
 
@@ -729,13 +728,9 @@ export component AppWindow inherits Window {
     // The application theme drives the standard widgets too.
     public function apply-theme(mode: int) {
         Theme.mode = mode;
-        if (mode == 1) {
-            Palette.color-scheme = ColorScheme.light;
-        } else if (mode >= 2) {
-            Palette.color-scheme = ColorScheme.dark;
-        } else {
-            Palette.color-scheme = ColorScheme.unknown;
-        }
+        // Set explicitly: following the system scheme let the standard widgets and SUMM's own
+        // colours disagree.
+        Palette.color-scheme = mode == 1 ? ColorScheme.light : ColorScheme.dark;
     }
 
     root-scope := FocusScope {

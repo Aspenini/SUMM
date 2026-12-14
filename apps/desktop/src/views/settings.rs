@@ -52,14 +52,16 @@ impl App {
 
         ui.heading("Appearance and content");
         let mut themes = Card::new("Theme");
-        for (mode, label) in [(ThemeMode::System, "System"), (ThemeMode::Light, "Light"), (ThemeMode::Dark, "Dark"), (ThemeMode::Oled, "OLED black")] {
+        // "System" (the shared default) is shown as Dark.
+        let current = if s.theme == ThemeMode::System { ThemeMode::Dark } else { s.theme };
+        for (mode, label) in [(ThemeMode::Dark, "Dark"), (ThemeMode::Oled, "OLED black"), (ThemeMode::Light, "Light")] {
             let b = ui
                 .btn(label, move |a| {
                     let mut s = a.settings.clone();
                     s.theme = mode;
                     a.save_settings(s);
                 })
-                .selected(s.theme == mode);
+                .selected(current == mode);
             themes = themes.button(b);
         }
         ui.card(themes);

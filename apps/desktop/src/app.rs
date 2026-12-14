@@ -907,7 +907,8 @@ impl App {
 
 pub fn theme_index(t: ThemeMode) -> i32 {
     match t {
-        ThemeMode::System => 0,
+        // The desktop app does not follow the system scheme; a saved "System" shows dark.
+        ThemeMode::System => 2,
         ThemeMode::Light => 1,
         ThemeMode::Dark => 2,
         ThemeMode::Oled => 3,
