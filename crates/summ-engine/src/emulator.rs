@@ -128,7 +128,7 @@ impl Engine {
     pub fn game_version(&self) -> Result<GameVersionDetection> {
         let a = self.active()?;
         if let Some(v) = self.db.get_value(&game_version_key(&a.install.id))? {
-            return Ok(GameVersionDetection { version: Some(v), source: "user".into(), detail: "Selected in Emulator Setup.".into() });
+            return Ok(GameVersionDetection { version: Some(v), source: "user".into(), detail: "Chosen manually.".into() });
         }
         Ok(a.backend.detect_game_version(&a.install, a.data_root.as_deref()))
     }
@@ -147,7 +147,7 @@ impl Engine {
     pub(crate) fn require_game_version(&self) -> Result<GameVersion> {
         let d = self.game_version()?;
         d.version
-            .ok_or_else(|| SummError::InvalidInput("the Smash Ultimate update version is unknown; select it in Emulator Setup".into()))?
+            .ok_or_else(|| SummError::InvalidInput("the Smash Ultimate update version is unknown; select it in the emulator settings".into()))?
             .parse()
     }
 

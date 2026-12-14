@@ -50,10 +50,8 @@ impl App {
         let s = self.settings.clone();
         let mut ui = Ui::new("settings", "Settings");
 
-        ui.heading("Appearance");
-        let mut themes = Card::new("Theme").muted(
-            "Ctrl+1…8 switch sections, Ctrl+F searches, F5 refreshes, Esc goes back, Tab moves between controls. Controllers: D-pad or left stick move, A selects, B goes back, LT/RT change section, right stick scrolls lists.",
-        );
+        ui.heading("Appearance and content");
+        let mut themes = Card::new("Theme");
         for (mode, label) in [(ThemeMode::System, "System"), (ThemeMode::Light, "Light"), (ThemeMode::Dark, "Dark"), (ThemeMode::Oled, "OLED black")] {
             let b = ui
                 .btn(label, move |a| {
@@ -79,6 +77,11 @@ impl App {
             mature = mature.button(b);
         }
         ui.card(mature);
+        ui.card(
+            Card::new("Keyboard and controller")
+                .muted("Keyboard: Ctrl+1…4 open the main pages and Ctrl+5 Settings, Ctrl+F searches, F5 refreshes, Esc goes back, Tab moves between controls.")
+                .muted("Controller: D-pad or left stick moves, A selects, B goes back, LT/RT switch pages, the right stick scrolls."),
+        );
 
         ui.heading("Downloads and updates");
         let mut conc = Card::new("Parallel downloads").muted("How many files download at the same time.");
@@ -93,18 +96,44 @@ impl App {
         ui.card(keep);
         Self::switch_row(&mut ui, "Check for mod updates", "Compare installed GameBanana mods with their latest files.", s.check_mod_updates, |s, v| s.check_mod_updates = v);
 
-        ui.heading("Frameworks");
+        ui.heading("Storage");
+        let paths = self.engine.paths().clone();
+        ui.muted(format!("Data: {}", paths.data_dir.display()));
+        ui.muted(format!("Downloads: {}", paths.downloads_dir.display()));
+        ui.muted(format!("Cache: {}", paths.cache_dir.display()));
+        let data = paths.data_dir.clone();
+        let open = ui.btn("Open data folder", move |_| {
+            let _ = summ_engine::open_external(&data.to_string_lossy());
+        });
+        let cleanup = ui.btn("Clean up cache and old downloads", |a| a.run("cleanup", |e| e.cleanup(), |a, msg| a.toast(ToastLevel::Success, msg)));
+        let reset = ui.btn("Run setup again", |a| {
+            a.run("reset", |e| e.reset_setup(), |a, _| a.wizard = Some(WizardState { step: 0, mode: SetupMode::Automatic }));
+        });
+        ui.buttons(vec![open, cleanup, reset]);
+
+        ui.divider();
+        ui.muted(format!(
+            "SUMM {} — not affiliated with Nintendo, GameBanana or any emulator project. The interface is built with Slint (slint.dev), used under its Royalty-free License.",
+            env!("CARGO_PKG_VERSION")
+        ));
+        ui
+    }
+
+    /// Framework options and the compatibility manifest, shown on the Frameworks tab.
+    pub fn framework_options(&mut self, ui: &mut Ui) {
+        let s = self.settings.clone();
+        ui.heading("Options");
         Self::switch_row(
-            &mut ui,
+            ui,
             "Offer experimental frameworks",
             "Show framework versions whose compatibility is not confirmed. Automatic setup may then choose them when nothing better is known.",
             s.allow_experimental,
             |s, v| s.allow_experimental = v,
         );
         Self::switch_row(
-            &mut ui,
+            ui,
             "Skip loaders bundled in mods",
-            "Leave out Skyline/Ozone/ARCropolis copies included in mod archives; manage them in Frameworks instead.",
+            "Leave out Skyline/Ozone/ARCropolis copies included in mod archives; manage them on this page instead.",
             s.skip_bundled_loaders,
             |s, v| s.skip_bundled_loaders = v,
         );
@@ -132,26 +161,5 @@ impl App {
         });
         ui.input("manifest-url", "", "https://… (folder containing frameworks.json, compatibility.json, emulators.json)", &self.input("manifest-url"), vec![save, refresh]);
 
-        ui.heading("Storage");
-        let paths = self.engine.paths().clone();
-        ui.muted(format!("Data: {}", paths.data_dir.display()));
-        ui.muted(format!("Downloads: {}", paths.downloads_dir.display()));
-        ui.muted(format!("Cache: {}", paths.cache_dir.display()));
-        let data = paths.data_dir.clone();
-        let open = ui.btn("Open data folder", move |_| {
-            let _ = summ_engine::open_external(&data.to_string_lossy());
-        });
-        let cleanup = ui.btn("Clean up cache and old downloads", |a| a.run("cleanup", |e| e.cleanup(), |a, msg| a.toast(ToastLevel::Success, msg)));
-        let reset = ui.btn("Run setup again", |a| {
-            a.run("reset", |e| e.reset_setup(), |a, _| a.wizard = Some(WizardState { step: 0, mode: SetupMode::Automatic }));
-        });
-        ui.buttons(vec![open, cleanup, reset]);
-
-        ui.divider();
-        ui.muted(format!(
-            "SUMM {} — not affiliated with Nintendo, GameBanana or any emulator project. The interface is built with Slint (slint.dev), used under its Royalty-free License.",
-            env!("CARGO_PKG_VERSION")
-        ));
-        ui
     }
 }

@@ -133,11 +133,11 @@ impl App {
     }
 
     pub fn view_frameworks(&mut self) -> Ui {
-        if let Some(ui) = self.needs_emulator("frameworks", "Frameworks") {
+        if let Some(mut ui) = self.needs_emulator("frameworks", "Frameworks") {
+            self.framework_options(&mut ui);
             return ui;
         }
         let mut ui = Ui::new("frameworks", "Frameworks");
-        ui.subtitle("Versions come from SUMM's compatibility manifest. Newer releases are not assumed to work.");
         let mode = self.fw_mode;
         let auto = ui
             .btn("Automatic", |a| {
@@ -156,6 +156,7 @@ impl App {
             .selected(mode == SetupMode::Advanced);
         ui.header_action(adv);
 
+        ui.muted("ARCropolis loads mods from ultimate/mods and needs a code loader (Skyline or Ozone). Versions come from SUMM's compatibility manifest; newer releases are not assumed to work.");
         ui.heading("On this SD card");
         for f in self.frameworks.clone() {
             let tone = match f.state {
@@ -214,6 +215,7 @@ impl App {
         }
         ui.heading("Recommended for your setup");
         self.candidates(&mut ui);
+        self.framework_options(&mut ui);
         ui
     }
 }

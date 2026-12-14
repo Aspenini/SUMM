@@ -22,8 +22,10 @@ Last updated 2026-12-13.
   - Setup wizard: detection, choosing a folder by path, choosing the game version manually, framework recommendations.
   - Discover with live GameBanana feeds, search, preview images and the category list; a mod page with its image gallery, files, requirements, description (links and formatting) and permissions.
   - A local ZIP through plan → install → disable → verify, and the uninstall confirmation (cancelled with Esc).
-  - Profiles, Downloads, Frameworks, Emulator Setup, Settings and Diagnostics; the light, dark and OLED themes.
-  - Keyboard: Ctrl+1…8, Ctrl+F, Enter to search, Tab through a page (the page scrolls to follow focus), Esc.
+  - Profiles and Downloads; Settings with its General, Emulator, Frameworks and Diagnostics tabs; the light, dark and OLED themes.
+  - The sidebar has the four main pages (Discover, My Mods, Profiles, Downloads), with Settings and an emulator/game status block at the bottom. The status block opens the Emulator tab, or the Frameworks tab while ARCropolis is missing.
+  - Keyboard: Ctrl+1…4 and Ctrl+5 (Settings), Ctrl+Tab, Ctrl+F, Enter to search, Tab through a page (the page scrolls to follow focus), Esc.
+  - The sidebar's Launch Smash button only appears when the emulator's executable is known; the test setup had none, so it was not seen.
 
 ## Untested
 

@@ -180,7 +180,7 @@ impl App {
     }
 
     pub fn view_mods(&mut self) -> Ui {
-        if let Some(ui) = self.needs_emulator("mods", "Installed Mods") {
+        if let Some(ui) = self.needs_emulator("mods", "My Mods") {
             return ui;
         }
         let filter = self.input("mod-filter").to_lowercase();
@@ -191,7 +191,7 @@ impl App {
             3 => mods.sort_by(|a, b| b.enabled.cmp(&a.enabled).then(a.name.to_lowercase().cmp(&b.name.to_lowercase()))),
             _ => mods.sort_by_key(|m| m.name.to_lowercase()),
         }
-        let mut ui = Ui::new("mods", "Installed Mods");
+        let mut ui = Ui::new("mods", "My Mods");
         ui.subtitle(format!("{} installed, {} enabled", self.mods.len(), self.mods.iter().filter(|m| m.enabled).count()));
         ui.page.header_input = Some(("mod-filter".into(), "Filter installed mods".into(), self.input("mod-filter")));
 

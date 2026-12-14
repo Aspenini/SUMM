@@ -10,9 +10,6 @@ impl App {
     pub fn view_diagnostics(&mut self) -> Ui {
         let report = self.diagnostics.clone();
         let mut ui = Ui::new("diagnostics", "Diagnostics");
-        if let Some(r) = &report {
-            ui.subtitle(format!("Generated {}", fmt_date(r.generated_at)));
-        }
         let refresh = ui.btn("Refresh", |a| a.load_diagnostics());
         ui.header_action(refresh);
         let copy = ui.btn("Copy report", |a| {
@@ -42,6 +39,9 @@ impl App {
         });
         ui.header_action(save);
 
+        if let Some(r) = &report {
+            ui.muted(format!("Checked {}.", fmt_date(r.generated_at)));
+        }
         ui.muted("The exported report replaces your user name and home folder, and leaves out keys, credentials, e-mail addresses and URL query strings.");
         match &report {
             None => ui.muted("Collecting…"),

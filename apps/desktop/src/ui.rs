@@ -313,6 +313,8 @@ pub struct Page {
     pub title: String,
     pub subtitle: String,
     pub actions: Vec<Bt>,
+    /// Tabs under the page title (the Settings pages).
+    pub tabs: Vec<Bt>,
     pub header_input: Option<(String, String, String)>,
     pub blocks: Vec<B>,
     pub side: Vec<B>,
@@ -474,6 +476,7 @@ pub struct Sync {
     pub blocks: Rc<VecModel<Block>>,
     pub side: Rc<VecModel<Block>>,
     pub actions: Rc<VecModel<Btn>>,
+    pub tabs: Rc<VecModel<Btn>>,
     pub footer_left: Rc<VecModel<Btn>>,
     pub footer_right: Rc<VecModel<Btn>>,
     pub shown_blocks: Vec<B>,
@@ -487,6 +490,7 @@ impl Sync {
             blocks: Rc::new(VecModel::default()),
             side: Rc::new(VecModel::default()),
             actions: Rc::new(VecModel::default()),
+            tabs: Rc::new(VecModel::default()),
             footer_left: Rc::new(VecModel::default()),
             footer_right: Rc::new(VecModel::default()),
             shown_blocks: vec![],
@@ -539,6 +543,7 @@ impl Sync {
             sync_blocks(&self.side, &mut self.shown_side, &page.side, images);
         }
         sync_simple(&self.actions, page.actions.iter().map(Bt::to_slint).collect());
+        sync_simple(&self.tabs, page.tabs.iter().map(Bt::to_slint).collect());
         sync_simple(&self.footer_left, page.footer_left.iter().map(Bt::to_slint).collect());
         sync_simple(&self.footer_right, page.footer_right.iter().map(Bt::to_slint).collect());
         fresh

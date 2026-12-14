@@ -178,7 +178,7 @@ impl Engine {
     pub(crate) fn active(&self) -> Result<Active> {
         self.active.read().clone().ok_or_else(|| match self.active_error.read().clone() {
             Some(e) => SummError::StorageUnavailable(e),
-            None => SummError::InvalidInput("choose an emulator in Emulator Setup first".into()),
+            None => SummError::InvalidInput("choose an emulator first".into()),
         })
     }
 

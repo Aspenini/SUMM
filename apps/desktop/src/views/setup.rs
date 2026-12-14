@@ -119,7 +119,7 @@ impl App {
             None => ui.text("Game version not detected.", Tone::Warning),
         }
         // When detection failed, the detail is already part of the message above.
-        if let Some(s) = det.as_ref().filter(|d| d.version.is_some()).map(|d| d.detail.clone()).filter(|s| !s.is_empty()) {
+        if let Some(s) = det.as_ref().filter(|d| d.version.is_some() && d.source != "user").map(|d| d.detail.clone()).filter(|s| !s.is_empty()) {
             ui.muted(s);
         }
         ui.muted("If detection is wrong, pick the installed version (Eden shows it in the game list's Version column). Use \"Detect\" to go back to automatic detection.");
@@ -144,16 +144,11 @@ impl App {
     }
 
     pub fn view_setup(&mut self) -> Ui {
-        let mut ui = Ui::new("setup", "Emulator Setup");
-        ui.subtitle("Eden is supported now; other emulators can be added as backends.");
-        let launch = ui
-            .btn("Launch Smash", |a| a.run("launch", |e| e.launch(None), |a, _| a.toast(ToastLevel::Info, "Starting the emulator")))
-            .enabled(self.setup.emulator.as_ref().and_then(|e| e.executable.as_ref()).is_some());
-        ui.header_action(launch);
+        let mut ui = Ui::new("setup", "Emulator");
         let wizard = ui.btn("Run setup wizard", |a| a.wizard = Some(WizardState { step: 0, mode: SetupMode::Automatic }));
         ui.header_action(wizard);
 
-        ui.heading("Emulator");
+        ui.heading("Emulator in use");
         if let Some(m) = self.setup.storage_message.clone() {
             ui.text(format!("SD card: {m}"), if self.setup.storage_ok { Tone::Muted } else { Tone::Danger });
         }

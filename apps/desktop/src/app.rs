@@ -30,20 +30,26 @@ pub enum Section {
 }
 
 impl Section {
-    pub const ALL: [Section; 8] =
-        [Section::Discover, Section::Mods, Section::Profiles, Section::Downloads, Section::Frameworks, Section::Setup, Section::Settings, Section::Diagnostics];
+    /// The everyday pages, in sidebar order. Settings sits apart at the bottom of the sidebar.
+    pub const MAIN: [Section; 4] = [Section::Discover, Section::Mods, Section::Profiles, Section::Downloads];
+    /// The pages grouped under Settings, in tab order.
+    pub const SETTINGS: [Section; 4] = [Section::Settings, Section::Setup, Section::Frameworks, Section::Diagnostics];
 
     pub fn label(self) -> &'static str {
         match self {
             Section::Discover => "Discover",
-            Section::Mods => "Installed Mods",
+            Section::Mods => "My Mods",
             Section::Profiles => "Profiles",
             Section::Downloads => "Downloads",
+            Section::Settings => "General",
+            Section::Setup => "Emulator",
             Section::Frameworks => "Frameworks",
-            Section::Setup => "Emulator Setup",
-            Section::Settings => "Settings",
             Section::Diagnostics => "Diagnostics",
         }
+    }
+
+    pub fn in_settings(self) -> bool {
+        Section::SETTINGS.contains(&self)
     }
 }
 
@@ -109,6 +115,8 @@ pub struct App {
     pad: Option<Receiver<PadCommand>>,
 
     pub section: Section,
+    /// The Settings tab shown when Settings is opened again.
+    pub settings_tab: Section,
     pub busy: BTreeMap<String, ()>,
     pub tasks: BTreeMap<String, (String, u64, u64, String)>,
     pub toasts: Vec<Toast>,
@@ -217,6 +225,7 @@ impl App {
         let images = Images::new(engine.clone(), jobs_tx.clone());
         let app = App {
             section: if setup.completed { Section::Discover } else { Section::Setup },
+            settings_tab: Section::Settings,
             window: window.as_weak(),
             jobs_tx,
             jobs_rx,
@@ -282,6 +291,7 @@ impl App {
         window.set_blocks(app.sync.blocks.clone().into());
         window.set_side(app.sync.side.clone().into());
         window.set_page_actions(app.sync.actions.clone().into());
+        window.set_page_tabs(app.sync.tabs.clone().into());
         window.set_footer_left(app.sync.footer_left.clone().into());
         window.set_footer_right(app.sync.footer_right.clone().into());
         window.set_nav(app.nav_model.clone().into());
@@ -325,8 +335,10 @@ impl App {
         });
         ui.on_nav(|i| {
             with_app(move |a| {
-                if let Some(s) = Section::ALL.get(i as usize) {
+                if let Some(s) = Section::MAIN.get(i as usize) {
                     a.go(*s);
+                } else {
+                    a.go(a.settings_tab);
                 }
             })
         });
@@ -505,7 +517,7 @@ impl App {
             PadCommand::NextSection => self.cycle_section(1),
             PadCommand::Search => self.shortcut("search"),
             PadCommand::Refresh => self.shortcut("refresh"),
-            PadCommand::Menu => self.go(Section::Settings),
+            PadCommand::Menu => self.go(self.settings_tab),
         }
     }
 
@@ -558,14 +570,25 @@ impl App {
 
     fn shortcut(&mut self, name: &str) {
         if let Some(n) = name.strip_prefix("go:").and_then(|n| n.parse::<usize>().ok()) {
-            if let Some(s) = n.checked_sub(1).and_then(|i| Section::ALL.get(i)) {
-                if self.wizard.is_none() {
-                    self.go(*s);
+            if self.wizard.is_none() {
+                match n {
+                    1..=4 => self.go(Section::MAIN[n - 1]),
+                    5 => self.go(self.settings_tab),
+                    _ => {}
                 }
             }
             return;
         }
         match name {
+            "emulator" if self.wizard.is_none() => {
+                self.plan_close_if_open();
+                self.go(Section::Setup);
+            }
+            "frameworks" if self.wizard.is_none() => {
+                self.plan_close_if_open();
+                self.go(Section::Frameworks);
+            }
+            "launch" => self.run("launch", |e| e.launch(None), |a, _| a.toast(ToastLevel::Info, "Starting the emulator")),
             "search" if self.wizard.is_none() => {
                 self.plan_close_if_open();
                 self.discover.detail = None;
@@ -595,6 +618,9 @@ impl App {
     // ---------------------------------------------------------------- navigation
 
     pub fn go(&mut self, s: Section) {
+        if s.in_settings() {
+            self.settings_tab = s;
+        }
         if self.section != s {
             self.section = s;
             self.refresh_section();
@@ -606,9 +632,11 @@ impl App {
         if self.wizard.is_some() {
             return;
         }
-        let i = Section::ALL.iter().position(|s| *s == self.section).unwrap_or(0) as i32;
-        let n = Section::ALL.len() as i32;
-        self.go(Section::ALL[((i + delta).rem_euclid(n)) as usize]);
+        // The four main pages, then Settings (on its last tab).
+        let i = Section::MAIN.iter().position(|s| *s == self.section).unwrap_or(Section::MAIN.len()) as i32;
+        let n = Section::MAIN.len() as i32 + 1;
+        let next = (i + delta).rem_euclid(n) as usize;
+        self.go(Section::MAIN.get(next).copied().unwrap_or(self.settings_tab));
     }
 
     fn back(&mut self) {
@@ -752,6 +780,13 @@ impl App {
             None => w.set_confirm_shown(false),
         }
 
+        if self.wizard.is_none() && self.plan.is_none() && self.section.in_settings() {
+            ui.page.title = "Settings".into();
+            for s in Section::SETTINGS {
+                let b = ui.btn(s.label(), move |a| a.go(s)).selected(self.section == s);
+                ui.page.tabs.push(b);
+            }
+        }
         let fresh = self.sync.apply(&ui.page, &self.images.ready);
         self.handlers = std::mem::take(&mut ui.handlers);
         let page = &ui.page;
@@ -771,10 +806,16 @@ impl App {
         w.set_show_sidebar(self.wizard.is_none());
 
         sync_simple(&self.nav_model, self.nav_items());
+        w.set_settings_nav(NavItem {
+            label: "Settings".into(),
+            selected: self.section.in_settings() && self.plan.is_none(),
+            hint: "Ctrl+5".into(),
+        });
         let (s1, s2, s3) = self.status_lines();
         w.set_status_1(s1.into());
         w.set_status_2(s2.into());
         w.set_status_3(s3.into());
+        w.set_can_launch(self.setup.emulator.as_ref().and_then(|e| e.executable.as_ref()).is_some());
 
         let tasks: Vec<TaskItem> = self
             .tasks
@@ -806,7 +847,7 @@ impl App {
     }
 
     fn nav_items(&self) -> Vec<NavItem> {
-        Section::ALL
+        Section::MAIN
             .iter()
             .enumerate()
             .map(|(i, s)| {
@@ -838,7 +879,16 @@ impl App {
             .map(|e| format!("{} {}", e.display_name, e.version.clone().unwrap_or_default()))
             .unwrap_or_else(|| "No emulator selected".into());
         let game = self.setup.game_version.clone().map(|v| format!("Smash {v}")).unwrap_or_else(|| "Game version unknown".into());
-        let warn = if !self.setup.storage_ok && self.setup.emulator.is_some() { "SD card not writable".to_string() } else { String::new() };
+        // The one problem most worth knowing about, first.
+        let warn = if self.setup.emulator.is_none() {
+            String::new()
+        } else if !self.setup.storage_ok {
+            "SD card not writable".to_string()
+        } else if self.frameworks.iter().any(|f| f.framework_id == "arcropolis" && f.state == InstalledState::NotInstalled) {
+            "ARCropolis not installed".to_string()
+        } else {
+            String::new()
+        };
         (emu, game, warn)
     }
 
@@ -848,8 +898,8 @@ impl App {
             return None;
         }
         let mut ui = Ui::new(id, title);
-        ui.muted("Choose an emulator in Emulator Setup first.");
-        let b = ui.btn("Open Emulator Setup", |a| a.go(Section::Setup)).primary();
+        ui.muted("Choose your emulator first (Settings › Emulator).");
+        let b = ui.btn("Set up emulator", |a| a.go(Section::Setup)).primary();
         ui.buttons(vec![b]);
         Some(ui)
     }

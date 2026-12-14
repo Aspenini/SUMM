@@ -615,6 +615,62 @@ component Confirm inherits Rectangle {
     }
 }
 
+// A sidebar entry.
+component NavEntry inherits Pressable {
+    in property <NavItem> item;
+    label: item.label;
+    active: item.selected;
+    radius: 6px;
+    height: 34px;
+    sidebar: true;
+    accessible-description: item.hint;
+    Rectangle {
+        x: 0;
+        width: 3px;
+        height: parent.height - 14px;
+        y: 7px;
+        border-radius: 1.5px;
+        background: item.selected ? Theme.accent : transparent;
+    }
+    Text {
+        x: 12px;
+        text: item.label;
+        color: Theme.fg;
+        vertical-alignment: center;
+        height: parent.height;
+        font-weight: item.selected ? 600 : 400;
+    }
+}
+
+// A tab under the page title.
+component TabEntry inherits Rectangle {
+    in property <Btn> b;
+    min-width: label.preferred-width + 24px;
+    height: 38px;
+    Pressable {
+        label: b.selected ? b.label + " (current tab)" : b.label;
+        radius: 4px;
+        pressed => {
+            Ui.act(b.action);
+        }
+    }
+    label := Text {
+        text: b.label;
+        color: b.selected ? Theme.fg : Theme.muted;
+        font-weight: b.selected ? 600 : 400;
+        vertical-alignment: center;
+        horizontal-alignment: center;
+    }
+    Rectangle {
+        y: parent.height - 3px;
+        x: 8px;
+        width: parent.width - 16px;
+        height: 3px;
+        border-radius: 1.5px;
+        background: b.selected ? Theme.accent : transparent;
+    }
+}
+
 export component AppWindow inherits Window {
     title: "SUMM — Smash Ultimate Mod Manager";
     preferred-width: 1280px;
@@ -625,6 +681,8 @@ export component AppWindow inherits Window {
     default-font-size: 14px;
 
     in property <[NavItem]> nav;
+    in property <NavItem> settings-nav;
+    in property <bool> can-launch;
     in property <string> status-1;
     in property <string> status-2;
     in property <string> status-3;
@@ -634,6 +692,7 @@ export component AppWindow inherits Window {
     in property <string> page-title;
     in property <string> page-subtitle;
     in property <[Btn]> page-actions;
+    in property <[Btn]> page-tabs;
     in property <string> header-input-key;
     in property <string> header-input-value;
     in property <string> header-input-placeholder;
@@ -682,7 +741,7 @@ export component AppWindow inherits Window {
     root-scope := FocusScope {
         capture-key-pressed(event) => {
             if (event.modifiers.control && !event.modifiers.alt) {
-                if (event.text >= "1" && event.text <= "8" && event.text.character-count == 1) {
+                if (event.text >= "1" && event.text <= "5" && event.text.character-count == 1) {
                     Ui.shortcut("go:" + event.text);
                     return accept;
                 }
@@ -739,56 +798,71 @@ export component AppWindow inherits Window {
                             color: Theme.muted;
                         }
                     }
-                    for item[i] in root.nav: Pressable {
-                        label: item.label;
-                        active: item.selected;
-                        radius: 6px;
-                        height: 34px;
-                        sidebar: true;
-                        accessible-description: item.hint;
+                    for item[i] in root.nav: NavEntry {
+                        item: item;
                         pressed => {
                             Ui.nav(i);
-                        }
-                        Rectangle {
-                            x: 0;
-                            width: 3px;
-                            height: parent.height - 14px;
-                            y: 7px;
-                            border-radius: 1.5px;
-                            background: item.selected ? Theme.accent : transparent;
-                        }
-                        Text {
-                            x: 12px;
-                            text: item.label;
-                            color: Theme.fg;
-                            vertical-alignment: center;
-                            height: parent.height;
-                            font-weight: item.selected ? 600 : 400;
                         }
                     }
                     Rectangle {
                         vertical-stretch: 1;
                     }
-                    VerticalLayout {
-                        padding-left: 6px;
-                        spacing: 2px;
-                        Text {
-                            text: root.status-1;
-                            font-size: 12px;
-                            color: Theme.muted;
-                            wrap: word-wrap;
+                    NavEntry {
+                        item: root.settings-nav;
+                        pressed => {
+                            Ui.nav(root.nav.length);
                         }
-                        Text {
-                            text: root.status-2;
-                            font-size: 12px;
-                            color: Theme.muted;
-                            wrap: word-wrap;
+                    }
+                    Rectangle {
+                        height: 9px;
+                        Rectangle {
+                            y: 4px;
+                            height: 1px;
+                            background: Theme.border;
                         }
-                        if root.status-3 != "": Text {
-                            text: root.status-3;
-                            font-size: 12px;
-                            color: Theme.danger;
-                            wrap: word-wrap;
+                    }
+                    // Emulator and game at a glance; opens Settings › Emulator (or Frameworks when
+                    // ARCropolis is missing).
+                    Rectangle {
+                        Pressable {
+                            label: "Emulator: " + root.status-1 + ", " + root.status-2 + (root.status-3 != "" ? ", " + root.status-3 : "");
+                            radius: 6px;
+                            sidebar: true;
+                            pressed => {
+                                Ui.shortcut(root.status-3 == "ARCropolis not installed" ? "frameworks" : "emulator");
+                            }
+                        }
+                        VerticalLayout {
+                            padding: 6px;
+                            spacing: 2px;
+                            Text {
+                                text: root.status-1;
+                                font-size: 12px;
+                                color: Theme.fg;
+                                wrap: word-wrap;
+                            }
+                            Text {
+                                text: root.status-2;
+                                font-size: 12px;
+                                color: Theme.muted;
+                                wrap: word-wrap;
+                            }
+                            if root.status-3 != "": Text {
+                                text: root.status-3;
+                                font-size: 12px;
+                                color: Theme.warning;
+                                wrap: word-wrap;
+                            }
+                        }
+                    }
+                    if root.can-launch: VerticalLayout {
+                        padding-top: 6px;
+                        Button {
+                            text: "Launch Smash";
+                            primary: true;
+                            clicked => {
+                                Ui.shortcut("launch");
+                            }
                         }
                     }
                 }
@@ -876,6 +950,14 @@ export component AppWindow inherits Window {
                             for a in root.page-actions: BtnView {
                                 b: a;
                                 reveal: false;
+                            }
+                        }
+                        if root.page-tabs.length > 0: HorizontalLayout {
+                            padding-left: 16px;
+                            padding-right: 24px;
+                            alignment: start;
+                            for t in root.page-tabs: TabEntry {
+                                b: t;
                             }
                         }
                         Rectangle {

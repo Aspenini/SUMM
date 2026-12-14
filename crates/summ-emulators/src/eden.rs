@@ -411,7 +411,7 @@ impl EmulatorBackend for EdenBackend {
         let exe = install
             .executable
             .as_ref()
-            .ok_or_else(|| SummError::NotFound("the Eden executable is unknown; select it in Emulator Setup".into()))?;
+            .ok_or_else(|| SummError::NotFound("the Eden executable is unknown; select it in the emulator settings".into()))?;
         let mut cmd = std::process::Command::new(exe);
         if let Some(dir) = Path::new(exe).parent() {
             cmd.current_dir(dir);
