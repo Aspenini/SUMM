@@ -9,7 +9,7 @@ use std::collections::HashSet;
 use std::io::Read;
 
 use summ_core::{Result, StoragePath, SummError};
-use summ_database::{Database, DbTx, JournalOp};
+use summ_database::{Database, DbTx, JournalEntry, JournalOp};
 use summ_storage::{Storage, ops};
 
 use crate::InstallContext;
@@ -28,7 +28,18 @@ fn exists(s: &dyn Storage, p: &StoragePath) -> Result<bool> {
 }
 
 impl<'a> Txn<'a> {
+    /// Starts a transaction. An earlier one whose rollback could not finish is retried first:
+    /// undoing it after newer changes would overwrite them, so nothing starts until it is done.
     pub fn begin(ctx: InstallContext<'a>, label: &str) -> Result<Txn<'a>> {
+        if has_open_transaction(&ctx)? {
+            let report = recover(ctx)?;
+            if has_open_transaction(&ctx)? {
+                return Err(SummError::Storage(format!(
+                    "an earlier operation must be undone before anything else can change; close the emulator and other programs using the SD card, then try again ({})",
+                    report.join("; ")
+                )));
+            }
+        }
         let id = uuid::Uuid::new_v4().simple().to_string();
         ctx.db.begin_transaction(&id, ctx.emulator_id, label)?;
         let backup_root = StoragePath::parse(summ_core::SUMM_BACKUP_DIR)?.join(&id)?;
@@ -158,11 +169,12 @@ impl<'a> Txn<'a> {
 
     fn rollback_inner(&mut self) -> Result<()> {
         self.finished = true;
-        let r = rollback_journal(self.ctx.storage, self.ctx.db, &self.id);
+        // On failure the backups are the only copy of the user's files: keep them for the retry.
+        rollback_journal(self.ctx.storage, self.ctx.db, &self.id)?;
         if exists(self.ctx.storage, &self.backup_root).unwrap_or(false) {
             let _ = self.ctx.storage.remove_dir_all(&self.backup_root);
         }
-        r
+        Ok(())
     }
 }
 
@@ -176,24 +188,41 @@ impl Drop for Txn<'_> {
     }
 }
 
-/// Undoes a transaction's journal (newest step first) and marks it rolled back. Problems
-/// with individual steps are collected; the transaction stays open when anything could not
-/// be undone so the next start retries.
+fn has_open_transaction(ctx: &InstallContext<'_>) -> Result<bool> {
+    Ok(ctx.db.open_transactions()?.iter().any(|t| t.emulator_id == ctx.emulator_id))
+}
+
+/// Whether an earlier rollback attempt already put the original file back at `path`, which
+/// a step in `earlier` had moved away. The file there is then not the one we created.
+fn original_restored(s: &dyn Storage, earlier: &[JournalEntry], path: &StoragePath) -> Result<bool> {
+    for e in earlier.iter().rev() {
+        let Some(other) = e.backup.as_deref() else { continue };
+        let (origin, holder) = match e.op {
+            JournalOp::Backup => (e.path.as_str(), other),
+            JournalOp::Move => (other, e.path.as_str()),
+            JournalOp::Create | JournalOp::MkDir => continue,
+        };
+        if path.starts_with(&StoragePath::parse(origin)?) {
+            return Ok(!exists(s, &StoragePath::parse(holder)?)?);
+        }
+    }
+    Ok(false)
+}
+
+/// Undoes a transaction's journal (newest step first) and marks it rolled back. Steps depend
+/// on the ones after them being undone, so it stops at the first failure and leaves the
+/// transaction open. Running it again continues safely from there.
 fn rollback_journal(s: &dyn Storage, db: &Database, txn_id: &str) -> Result<()> {
     let entries = db.journal_entries(txn_id)?;
-    let mut failures = Vec::new();
-    for e in entries.iter().rev() {
-        let path = match StoragePath::parse(&e.path) {
-            Ok(p) => p,
-            Err(err) => {
-                failures.push(format!("{}: {err}", e.path));
-                continue;
-            }
-        };
-        let backup = e.backup.as_deref().map(StoragePath::parse).transpose();
+    for (i, e) in entries.iter().enumerate().rev() {
         let step = (|| -> Result<()> {
+            let path = StoragePath::parse(&e.path)?;
+            let backup = e.backup.as_deref().map(StoragePath::parse).transpose();
             match e.op {
                 JournalOp::Create => {
+                    if original_restored(s, &entries[..i], &path)? {
+                        return Ok(());
+                    }
                     if let Some(m) = s.metadata(&path)? {
                         if m.is_file() {
                             s.remove_file(&path)?;
@@ -227,16 +256,14 @@ fn rollback_journal(s: &dyn Storage, db: &Database, txn_id: &str) -> Result<()> 
             }
             Ok(())
         })();
-        if let Err(err) = step {
-            failures.push(format!("{:?} {}: {err}", e.op, e.path));
+        match step {
+            Ok(()) => {}
+            // A leftover empty directory is harmless and must not block the rollback.
+            Err(err) if e.op == JournalOp::MkDir => tracing::warn!("could not remove directory {}: {err}", e.path),
+            Err(err) => return Err(SummError::Other(format!("rollback incomplete: {:?} {}: {err}", e.op, e.path))),
         }
     }
-    if failures.is_empty() {
-        db.finish_transaction(txn_id, "rolled_back")?;
-        Ok(())
-    } else {
-        Err(SummError::Other(format!("rollback incomplete: {}", failures.join("; "))))
-    }
+    db.finish_transaction(txn_id, "rolled_back")
 }
 
 /// Rolls back transactions an earlier run left open (crash, power loss, app killed) and
@@ -273,7 +300,117 @@ pub fn recover(ctx: InstallContext<'_>) -> Result<Vec<String>> {
 mod tests {
     use super::*;
     use summ_emulators::ModLayout;
-    use summ_storage::MemoryStorage;
+    use std::sync::Mutex;
+    use summ_storage::{DirEntry, EntryMeta, MemoryStorage, StorageStatus, StorageWriter};
+
+    /// Memory storage on which one path can be locked, like a file another program holds open.
+    #[derive(Default)]
+    struct LockingStorage {
+        inner: MemoryStorage,
+        locked: Mutex<Option<StoragePath>>,
+    }
+
+    impl LockingStorage {
+        fn lock(&self, path: Option<&str>) {
+            *self.locked.lock().unwrap() = path.map(p);
+        }
+        fn guard(&self, path: &StoragePath) -> Result<()> {
+            match &*self.locked.lock().unwrap() {
+                Some(l) if l == path => Err(SummError::Storage(format!("{path} is in use"))),
+                _ => Ok(()),
+            }
+        }
+    }
+
+    impl Storage for LockingStorage {
+        fn describe(&self) -> String {
+            self.inner.describe()
+        }
+        fn check(&self) -> Result<StorageStatus> {
+            self.inner.check()
+        }
+        fn metadata(&self, path: &StoragePath) -> Result<Option<EntryMeta>> {
+            self.inner.metadata(path)
+        }
+        fn list_dir(&self, path: &StoragePath) -> Result<Vec<DirEntry>> {
+            self.inner.list_dir(path)
+        }
+        fn create_dir_all(&self, path: &StoragePath) -> Result<()> {
+            self.inner.create_dir_all(path)
+        }
+        fn open_read(&self, path: &StoragePath) -> Result<Box<dyn Read + Send>> {
+            self.inner.open_read(path)
+        }
+        fn open_write(&self, path: &StoragePath) -> Result<Box<dyn StorageWriter>> {
+            self.inner.open_write(path)
+        }
+        fn rename(&self, from: &StoragePath, to: &StoragePath) -> Result<()> {
+            self.guard(from)?;
+            self.guard(to)?;
+            self.inner.rename(from, to)
+        }
+        fn remove_file(&self, path: &StoragePath) -> Result<()> {
+            self.guard(path)?;
+            self.inner.remove_file(path)
+        }
+        fn remove_dir(&self, path: &StoragePath) -> Result<()> {
+            self.guard(path)?;
+            self.inner.remove_dir(path)
+        }
+        fn remove_dir_all(&self, path: &StoragePath) -> Result<()> {
+            self.inner.remove_dir_all(path)
+        }
+        fn free_space(&self) -> Option<u64> {
+            None
+        }
+    }
+
+    #[test]
+    fn failed_rollback_keeps_backups_until_a_retry_succeeds() {
+        // Each case locks a different step: undoing the first or second file's changes.
+        for locked in ["a.txt", "b.txt"] {
+            let s = LockingStorage::default();
+            let db = Database::open_in_memory().unwrap();
+            let layout = ModLayout::standard();
+            let ctx = InstallContext { storage: &s, db: &db, emulator_id: "e", layout: &layout };
+            ops::write_bytes(&s, &p("a.txt"), b"old a").unwrap();
+            ops::write_bytes(&s, &p("b.txt"), b"old b").unwrap();
+            let before = s.inner.files();
+
+            let mut t = Txn::begin(ctx, "test").unwrap();
+            for f in ["a.txt", "b.txt"] {
+                t.backup(&p(f)).unwrap();
+                t.write_new(&p(f), &mut &b"new"[..], None).unwrap();
+            }
+            s.lock(Some(locked));
+            assert!(t.rollback().is_err());
+            assert_eq!(db.open_transactions().unwrap().len(), 1);
+
+            // Nothing new may start while the old operation is half undone.
+            assert!(Txn::begin(ctx, "next").is_err());
+            assert_eq!(db.open_transactions().unwrap().len(), 1);
+
+            // Once the file is free, the next operation finishes the rollback first.
+            s.lock(None);
+            Txn::begin(ctx, "next").unwrap().rollback().unwrap();
+            assert_eq!(s.inner.files(), before, "locked: {locked}");
+            assert!(db.open_transactions().unwrap().is_empty());
+        }
+    }
+
+    #[test]
+    fn leftover_directory_does_not_block_rollback() {
+        let s = LockingStorage::default();
+        let db = Database::open_in_memory().unwrap();
+        let layout = ModLayout::standard();
+        let ctx = InstallContext { storage: &s, db: &db, emulator_id: "e", layout: &layout };
+        let mut t = Txn::begin(ctx, "test").unwrap();
+        t.write_new(&p("dir/a.txt"), &mut &b"a"[..], None).unwrap();
+        s.lock(Some("dir"));
+        t.rollback().unwrap();
+        assert!(s.inner.files().is_empty());
+        assert!(db.open_transactions().unwrap().is_empty());
+    }
 
     fn p(s: &str) -> StoragePath {
         StoragePath::parse(s).unwrap()
