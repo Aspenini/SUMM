@@ -209,11 +209,42 @@ fn original_restored(s: &dyn Storage, earlier: &[JournalEntry], path: &StoragePa
     Ok(false)
 }
 
+/// Moves `moved` back to `original`, where it came from.
+///
+/// Some storage (Android document providers) moves by copying and then deleting, so when that
+/// was interrupted both exist and either may be incomplete. The one that contains the other is
+/// kept. If neither does, the file at `original` is not ours and is put in `aside`.
+fn undo_move(s: &dyn Storage, moved: &StoragePath, original: &StoragePath, aside: &StoragePath) -> Result<()> {
+    if !exists(s, moved)? {
+        return Ok(());
+    }
+    if exists(s, original)? {
+        if ops::is_partial_copy(s, moved, original)? {
+            return ops::remove(s, moved);
+        }
+        if ops::is_partial_copy(s, original, moved)? {
+            ops::remove(s, original)?;
+        } else {
+            // Setting it aside may itself have been interrupted earlier.
+            if ops::is_partial_copy(s, aside, original)? {
+                ops::remove(s, aside)?;
+            }
+            if ops::is_partial_copy(s, original, aside)? {
+                ops::remove(s, original)?;
+            } else {
+                ops::move_path(s, original, aside)?;
+            }
+        }
+    }
+    ops::move_path(s, moved, original)
+}
+
 /// Undoes a transaction's journal (newest step first) and marks it rolled back. Steps depend
 /// on the ones after them being undone, so it stops at the first failure and leaves the
 /// transaction open. Running it again continues safely from there.
 fn rollback_journal(s: &dyn Storage, db: &Database, txn_id: &str) -> Result<()> {
     let entries = db.journal_entries(txn_id)?;
+    let aside = StoragePath::parse(crate::REPLACED_DIR)?.join(&format!("{txn_id}-recovered"))?;
     for (i, e) in entries.iter().enumerate().rev() {
         let step = (|| -> Result<()> {
             let path = StoragePath::parse(&e.path)?;
@@ -231,20 +262,11 @@ fn rollback_journal(s: &dyn Storage, db: &Database, txn_id: &str) -> Result<()> 
                 }
                 JournalOp::Backup => {
                     let backup = backup?.ok_or_else(|| SummError::Other("backup path missing".into()))?;
-                    if exists(s, &backup)? {
-                        if let Some(m) = s.metadata(&path)? {
-                            if m.is_file() {
-                                s.remove_file(&path)?;
-                            }
-                        }
-                        ops::move_path(s, &backup, &path)?;
-                    }
+                    undo_move(s, &backup, &path, &aside.join_path(&path))?;
                 }
                 JournalOp::Move => {
                     let original = backup?.ok_or_else(|| SummError::Other("move origin missing".into()))?;
-                    if exists(s, &path)? && !exists(s, &original)? {
-                        ops::move_path(s, &path, &original)?;
-                    }
+                    undo_move(s, &path, &original, &aside.join_path(&original))?;
                 }
                 JournalOp::MkDir => {
                     if let Some(m) = s.metadata(&path)? {
@@ -395,6 +417,44 @@ mod tests {
             Txn::begin(ctx, "next").unwrap().rollback().unwrap();
             assert_eq!(s.inner.files(), before, "locked: {locked}");
             assert!(db.open_transactions().unwrap().is_empty());
+        }
+    }
+
+    #[test]
+    fn interrupted_moves_keep_the_complete_copy() {
+        // (left at the original path, left at the destination, recovered)
+        let cases: &[(&[u8], &[u8], &[u8])] = &[
+            (b"whole", b"", b"whole"),
+            (b"whole", b"who", b"whole"),
+            (b"whole", b"whole", b"whole"),
+            (b"who", b"whole", b"whole"),
+            (b"user's own", b"whole", b"whole"),
+        ];
+        for (original, moved, recovered) in cases {
+            let s = MemoryStorage::new();
+            let db = Database::open_in_memory().unwrap();
+            let layout = ModLayout::standard();
+            let ctx = InstallContext { storage: &s, db: &db, emulator_id: "e", layout: &layout };
+            ops::write_bytes(&s, &p("file"), b"whole").unwrap();
+            ops::write_bytes(&s, &p("dir/sub/f"), b"whole").unwrap();
+            let mut t = Txn::begin(ctx, "crash").unwrap();
+            t.backup(&p("file")).unwrap();
+            t.move_to(&p("dir"), &p("elsewhere/dir")).unwrap();
+            let backup = t.backup_root.join("file").unwrap();
+            std::mem::forget(t);
+            for (at, data) in [(p("file"), original), (backup, moved), (p("dir/sub/f"), original), (p("elsewhere/dir/sub/f"), moved)] {
+                ops::write_bytes(&s, &at, data).unwrap();
+            }
+
+            recover(ctx).unwrap();
+            assert!(db.open_transactions().unwrap().is_empty());
+            let mut files = s.files();
+            assert_eq!(files.remove("file").as_deref(), Some(*recovered));
+            assert_eq!(files.remove("dir/sub/f").as_deref(), Some(*recovered));
+            // Unrelated files that appeared meanwhile are set aside, never deleted.
+            let expected = if original.starts_with(b"user") { 2 } else { 0 };
+            assert_eq!(files.len(), expected, "{files:?}");
+            assert!(files.iter().all(|(k, v)| k.starts_with(".summ/replaced/") && v == original));
         }
     }
 

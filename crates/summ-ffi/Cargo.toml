@@ -19,6 +19,11 @@ parking_lot.workspace = true
 
 thiserror.workspace = true
 
+[dev-dependencies]
+summ-database.workspace = true
+summ-emulators.workspace = true
+summ-installer.workspace = true
+
 [[bin]]
 name = "uniffi-bindgen"
 path = "src/bin/uniffi-bindgen.rs"

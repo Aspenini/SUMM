@@ -1,6 +1,6 @@
 //! Higher level operations built on top of [`Storage`].
 
-use std::io::{Read, Write};
+use std::io::{BufRead, Read, Write};
 
 use sha2::{Digest, Sha256};
 use summ_core::{Result, StoragePath, SummError};
@@ -133,6 +133,49 @@ pub fn sha256(s: &dyn Storage, p: &StoragePath) -> Result<String> {
         hasher.update(&buf[..n]);
     }
     Ok(hex::encode(hasher.finalize()))
+}
+
+/// Whether `a` holds nothing that `b` does not: a file whose content is the beginning of `b`
+/// (or all of it), or a directory of such files. True for what an interrupted copy of `b`
+/// leaves behind, and for a source whose deletion was interrupted after copying it to `b`.
+pub fn is_partial_copy(s: &dyn Storage, a: &StoragePath, b: &StoragePath) -> Result<bool> {
+    let (Some(ma), Some(mb)) = (s.metadata(a)?, s.metadata(b)?) else { return Ok(false) };
+    if ma.is_dir() != mb.is_dir() {
+        return Ok(false);
+    }
+    if ma.is_dir() {
+        for e in s.list_dir(a)? {
+            if !is_partial_copy(s, &a.join(&e.name)?, &b.join(&e.name)?)? {
+                return Ok(false);
+            }
+        }
+        return Ok(true);
+    }
+    if ma.size > mb.size {
+        return Ok(false);
+    }
+    let mut ra = std::io::BufReader::with_capacity(CHUNK, s.open_read(a)?);
+    let mut rb = s.open_read(b)?;
+    let mut buf = Vec::new();
+    loop {
+        let chunk = ra.fill_buf()?;
+        if chunk.is_empty() {
+            return Ok(true);
+        }
+        let n = chunk.len();
+        buf.resize(n, 0);
+        match rb.read_exact(&mut buf) {
+            Ok(()) if buf == chunk => ra.consume(n),
+            Ok(()) => return Ok(false),
+            Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => return Ok(false),
+            Err(e) => return Err(e.into()),
+        }
+    }
+}
+
+/// Removes a file or a directory with its contents.
+pub fn remove(s: &dyn Storage, p: &StoragePath) -> Result<()> {
+    if is_dir(s, p)? { s.remove_dir_all(p) } else { s.remove_file(p) }
 }
 
 /// Copies a file within one storage.

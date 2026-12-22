@@ -5566,7 +5566,10 @@ version = "0.1.0"
 dependencies = [
  "parking_lot",
  "summ-core",
+ "summ-database",
+ "summ-emulators",
  "summ-engine",
+ "summ-installer",
  "summ-storage",
  "thiserror 2.0.21",
  "tracing",

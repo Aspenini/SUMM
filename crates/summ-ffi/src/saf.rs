@@ -392,11 +392,41 @@ mod tests {
     use std::collections::BTreeMap;
 
     /// Mimics Eden's DocumentProvider: conflict-suffixing create, overwriting rename,
-    /// non-recursive delete, file-only move.
+    /// non-recursive delete, file-only move (done as copy + delete).
     #[derive(Default)]
     struct FakeEden {
         // path -> None for dir, Some(bytes) for file
         nodes: Arc<Mutex<BTreeMap<String, Option<Vec<u8>>>>>,
+        life: Life,
+    }
+
+    /// Changes left until the app is "killed": the last one is cut short if it writes data,
+    /// and everything after it fails. `None` never dies.
+    #[derive(Default, Clone)]
+    struct Life(Arc<Mutex<Option<usize>>>);
+
+    impl Life {
+        fn set(&self, changes: Option<usize>) {
+            *self.0.lock() = changes;
+        }
+        fn alive(&self) -> Result<()> {
+            if *self.0.lock() == Some(0) { Err(SummError::Storage("killed".into())) } else { Ok(()) }
+        }
+        fn change(&self) -> Result<()> {
+            self.alive()?;
+            if let Some(n) = self.0.lock().as_mut() {
+                *n -= 1;
+            }
+            Ok(())
+        }
+        /// Stores file contents, only half of them when this is the last change.
+        fn write(&self, nodes: &mut BTreeMap<String, Option<Vec<u8>>>, path: String, data: &[u8]) -> Result<()> {
+            self.change()?;
+            let dying = self.alive();
+            let len = if dying.is_err() { data.len() / 2 } else { data.len() };
+            nodes.insert(path, Some(data[..len].to_vec()));
+            dying
+        }
     }
 
     fn join(p: &str, n: &str) -> String {
@@ -406,14 +436,23 @@ mod tests {
         p.rsplit_once('/').map(|(a, _)| a).unwrap_or("")
     }
 
-    struct W(Arc<Mutex<BTreeMap<String, Option<Vec<u8>>>>>, String, Vec<u8>);
+    struct W {
+        nodes: Arc<Mutex<BTreeMap<String, Option<Vec<u8>>>>>,
+        life: Life,
+        path: String,
+        buf: Vec<u8>,
+        dirty: bool,
+    }
     impl Write for W {
         fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
-            self.2.extend_from_slice(b);
+            self.buf.extend_from_slice(b);
+            self.dirty = true;
             Ok(b.len())
         }
         fn flush(&mut self) -> std::io::Result<()> {
-            self.0.lock().insert(self.1.clone(), Some(self.2.clone()));
+            if std::mem::take(&mut self.dirty) {
+                self.life.write(&mut self.nodes.lock(), self.path.clone(), &self.buf).map_err(std::io::Error::other)?;
+            }
             Ok(())
         }
     }
@@ -428,6 +467,7 @@ mod tests {
             "fake".into()
         }
         fn stat(&self, path: &str) -> Result<Option<SafEntry>> {
+            self.life.alive()?;
             if path.is_empty() {
                 return Ok(Some(SafEntry { name: "root".into(), is_dir: true, size: 0, modified_ms: None }));
             }
@@ -439,10 +479,12 @@ mod tests {
             }))
         }
         fn list(&self, path: &str) -> Result<Vec<SafEntry>> {
+            self.life.alive()?;
             let keys: Vec<String> = self.nodes.lock().keys().filter(|k| parent(k) == path && k.as_str() != path).cloned().collect();
             Ok(keys.iter().map(|k| self.stat(k).unwrap().unwrap()).collect())
         }
         fn create(&self, p: &str, name: &str, is_dir: bool) -> Result<String> {
+            self.life.change()?;
             let mut n = self.nodes.lock();
             let mut chosen = name.to_string();
             let mut i = 1;
@@ -459,9 +501,13 @@ mod tests {
             Ok(Box::new(std::io::Cursor::new(b)))
         }
         fn writer(&self, path: &str) -> Result<Box<dyn Write + Send>> {
-            Ok(Box::new(W(self.nodes.clone(), path.into(), vec![])))
+            self.life.alive()?;
+            // "wt" truncates right away.
+            self.nodes.lock().insert(path.into(), Some(vec![]));
+            Ok(Box::new(W { nodes: self.nodes.clone(), life: self.life.clone(), path: path.into(), buf: vec![], dirty: false }))
         }
         fn rename(&self, path: &str, new_name: &str) -> Result<String> {
+            self.life.change()?;
             let mut n = self.nodes.lock();
             let to = join(parent(path), new_name);
             let moved: Vec<(String, Option<Vec<u8>>)> = n.iter().filter(|(k, _)| k.as_str() == path || k.starts_with(&format!("{path}/"))).map(|(k, v)| (k.clone(), v.clone())).collect();
@@ -475,8 +521,9 @@ mod tests {
             let mut n = self.nodes.lock();
             match n.get(path).cloned() {
                 Some(Some(b)) => {
+                    self.life.write(&mut n, join(new_parent, path.rsplit('/').next().unwrap()), &b)?;
+                    self.life.change()?;
                     n.remove(path);
-                    n.insert(join(new_parent, path.rsplit('/').next().unwrap()), Some(b));
                     Ok(true)
                 }
                 _ => Err(SummError::Storage("Couldn't move document".into())),
@@ -487,6 +534,7 @@ mod tests {
             if n.keys().any(|k| k.starts_with(&format!("{path}/"))) {
                 return Err(SummError::Storage("Couldn't delete document".into()));
             }
+            self.life.change()?;
             n.remove(path).map(|_| ()).ok_or_else(|| SummError::NotFound(path.into()))
         }
         fn free_space(&self) -> Option<u64> {
@@ -540,6 +588,124 @@ mod tests {
         s.remove_dir_all(&sp(".summ")).unwrap();
         assert!(s.metadata(&sp(".summ")).unwrap().is_none());
         assert!(s.remove_dir_all(&StoragePath::root()).is_err());
+    }
+
+    use summ_database::Database;
+    use summ_emulators::ModLayout;
+    use summ_installer::{InstallContext, InstallRequest, SourceTree, execute_install, library, plan_install, recover};
+
+    struct Source(&'static [(&'static str, &'static str)]);
+    impl SourceTree for Source {
+        fn open(&self, path: &StoragePath) -> Result<Box<dyn Read + Send>> {
+            let (_, data) = self.0.iter().find(|(p, _)| *p == path.as_str()).ok_or_else(|| SummError::NotFound(path.to_string()))?;
+            Ok(Box::new(data.as_bytes()))
+        }
+    }
+
+    fn install(ctx: InstallContext<'_>, src: &Source, name: &str, existing: Option<&str>) -> Result<String> {
+        let files: Vec<_> = src.0.iter().map(|(p, d)| (sp(p), d.len() as u64)).collect();
+        let mut req = InstallRequest::local(name);
+        req.existing_mod_id = existing.map(str::to_string);
+        let plan = plan_install(ctx, &files, req)?;
+        Ok(execute_install(ctx, &plan, src, true, None)?.mod_id)
+    }
+
+    const V1: Source = Source(&[("M/fighter/a.bin", "first a"), ("M/fighter/deep/b.bin", "first b"), ("libshared.nro", "shared from M")]);
+    const V2: Source = Source(&[("M/fighter/a.bin", "second a"), ("M/fighter/c.bin", "second c"), ("libshared.nro", "new shared from M")]);
+    const OTHER: Source = Source(&[("libshared.nro", "shared from other"), ("libmanual.nro", "manual from other")]);
+
+    /// What the user cares about: live files, and the contents of files SUMM set aside.
+    type Outcome = (BTreeMap<String, Vec<u8>>, Vec<Vec<u8>>);
+
+    fn outcome(s: &TreeStorage<FakeEden>) -> Outcome {
+        let mut live = BTreeMap::new();
+        let mut kept = Vec::new();
+        for (path, data) in s.ops.nodes.lock().iter() {
+            let Some(data) = data else { continue };
+            if path.starts_with(".summ/") { kept.push(data.clone()) } else { live.insert(path.clone(), data.clone()); }
+        }
+        kept.sort();
+        (live, kept)
+    }
+
+    /// Kills the app at every change an operation makes, and again at changes of the recovery
+    /// that follows. The files must end up exactly as before or after the operation.
+    fn kill_everywhere(name: &str, enabled: bool, op: fn(InstallContext<'_>, &str) -> Result<()>) {
+        const FOREVER: usize = 1 << 30;
+        let layout = ModLayout::standard();
+        // Runs the operation, dying after `first` changes, and recovery, dying after
+        // `second`; then recovers undisturbed. Returns the changes each used.
+        let run = |first: usize, second: usize, expected: Option<&Outcome>| -> (usize, usize, Outcome) {
+            let s = TreeStorage::new(FakeEden::default());
+            let db = Database::open_in_memory().unwrap();
+            let ctx = InstallContext { storage: &s, db: &db, emulator_id: "e", layout: &layout };
+            write(&s, "atmosphere/contents/01006A800016E000/romfs/skyline/plugins/libmanual.nro", b"installed by hand");
+            let id = install(ctx, &V1, "M", None).unwrap();
+            if !enabled {
+                library::set_enabled(ctx, &id, false).unwrap();
+            }
+            let before = outcome(&s);
+            let life = s.ops.life.clone();
+            let used = |budget: usize| budget - life.0.lock().unwrap();
+
+            life.set(Some(first));
+            let done = op(ctx, &id).is_ok();
+            let used_first = used(first);
+            life.set(Some(second));
+            let _ = recover(ctx);
+            let used_second = used(second);
+            life.set(None);
+            recover(ctx).unwrap();
+
+            let after = outcome(&s);
+            let at = format!("{name}: killed after {first} changes, then {second}");
+            assert!(db.open_transactions().unwrap().is_empty(), "{at}");
+            assert!(!s.ops.nodes.lock().keys().any(|k| k.starts_with(".summ/backups/")), "{at}");
+            match expected {
+                Some(e) if done => assert_eq!(&after, e, "{at}"),
+                Some(_) => assert_eq!(after, before, "{at}"),
+                None => assert!(done, "{at}"),
+            }
+            (used_first, used_second, after)
+        };
+        let (changes, _, expected) = run(FOREVER, FOREVER, None);
+        assert!(changes > 5, "{name}: {changes}");
+        for first in 0..changes {
+            let (_, recovery, _) = run(first, FOREVER, Some(&expected));
+            for second in 0..recovery {
+                run(first, second, Some(&expected));
+            }
+        }
+    }
+
+    #[test]
+    fn killed_while_updating() {
+        kill_everywhere("update", true, |ctx, id| install(ctx, &V2, "M", Some(id)).map(|_| ()));
+    }
+
+    #[test]
+    fn killed_while_updating_a_disabled_mod() {
+        kill_everywhere("update disabled", false, |ctx, id| install(ctx, &V2, "M", Some(id)).map(|_| ()));
+    }
+
+    #[test]
+    fn killed_while_overwriting_other_files() {
+        kill_everywhere("overwrite", true, |ctx, _| install(ctx, &OTHER, "Other", None).map(|_| ()));
+    }
+
+    #[test]
+    fn killed_while_disabling() {
+        kill_everywhere("disable", true, |ctx, id| library::set_enabled(ctx, id, false).map(|_| ()));
+    }
+
+    #[test]
+    fn killed_while_enabling() {
+        kill_everywhere("enable", false, |ctx, id| library::set_enabled(ctx, id, true).map(|_| ()));
+    }
+
+    #[test]
+    fn killed_while_uninstalling() {
+        kill_everywhere("uninstall", true, |ctx, id| library::uninstall(ctx, id).map(|_| ()));
     }
 
     #[test]
