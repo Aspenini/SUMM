@@ -86,6 +86,7 @@ impl Engine {
     }
 
     pub fn remove_download(&self, id: &str, delete_file: bool) -> Result<()> {
-        self.downloads.remove(id, delete_file)
+        self.downloads.remove(id, delete_file)?;
+        self.db.delete_value(&crate::install::update_target_key(id))
     }
 }

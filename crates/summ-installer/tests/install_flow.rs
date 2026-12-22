@@ -160,6 +160,45 @@ fn update_removes_dropped_files_and_cancel_rolls_back() {
 }
 
 #[test]
+fn updating_a_disabled_mod_changes_nothing_until_installed() {
+    let s = MemoryStorage::new();
+    let db = Database::open_in_memory().unwrap();
+    let layout = ModLayout::standard();
+    let ctx = InstallContext { storage: &s, db: &db, emulator_id: "emu", layout: &layout };
+    let v1 = MapTree::new(&[("M/fighter/a.bin", "a1"), ("M/fighter/b.bin", "b1"), ("M/fighter/d.bin", "d1")]);
+    let id = install(ctx, "M", &v1, false).unwrap();
+    library::set_enabled(ctx, &id, false).unwrap();
+    // Files the user put at the disabled mod's paths: one the update writes, one it drops.
+    ops::write_bytes(&s, &p("ultimate/mods/M/fighter/a.bin"), b"user a").unwrap();
+    ops::write_bytes(&s, &p("ultimate/mods/M/fighter/b.bin"), b"user b").unwrap();
+    let before = s.files();
+
+    let v2 = MapTree::new(&[("M/fighter/a.bin", "a2"), ("M/fighter/c.bin", "c2")]);
+    let mut req = InstallRequest::local("M");
+    req.existing_mod_id = Some(id.clone());
+    let plan = plan_install(ctx, &v2.listing(), req).unwrap();
+    assert!(plan.view.warnings.iter().any(|w| w.contains("will enable it")));
+    assert!(plan.view.requires_confirmation);
+    assert_eq!(s.files(), before);
+    assert!(!db.get_mod(&id).unwrap().unwrap().enabled);
+
+    // A cancelled install leaves it disabled with its stash intact.
+    let mut cancel = |_: u64, _: u64| false;
+    assert!(execute_install(ctx, &plan, &v2, true, Some(&mut cancel)).is_err());
+    assert_eq!(s.files(), before);
+    assert!(!db.get_mod(&id).unwrap().unwrap().enabled);
+
+    execute_install(ctx, &plan, &v2, true, None).unwrap();
+    assert!(db.get_mod(&id).unwrap().unwrap().enabled);
+    assert_eq!(read(&s, "ultimate/mods/M/fighter/a.bin"), "a2");
+    assert_eq!(read(&s, "ultimate/mods/M/fighter/c.bin"), "c2");
+    assert_eq!(read(&s, "ultimate/mods/M/fighter/b.bin"), "user b");
+    assert!(s.files().iter().any(|(k, v)| k.starts_with(".summ/replaced/") && v == b"user a"));
+    assert!(!ops::exists(&s, &p(summ_core::SUMM_STASH_DIR)).unwrap());
+    assert!(library::mod_files(ctx, &id, true).unwrap().iter().all(|f| f.state == summ_core::model::FileState::Ok));
+}
+
+#[test]
 fn arc_asset_conflicts_are_reported() {
     let s = MemoryStorage::new();
     let db = Database::open_in_memory().unwrap();

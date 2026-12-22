@@ -6,6 +6,7 @@ use summ_database::RelationRecord;
 use summ_installer::{UnmanagedItem, library};
 
 use crate::Engine;
+use crate::install::{release_stem, update_target_key};
 
 impl Engine {
     pub fn mods(&self) -> Result<Vec<InstalledModView>> {
@@ -187,17 +188,18 @@ impl Engine {
         let m = self.db.get_mod(mod_id)?.ok_or_else(|| SummError::NotFound(format!("mod {mod_id}")))?;
         let gb = m.gb_mod_id.ok_or_else(|| SummError::InvalidInput("this mod was not installed from GameBanana".into()))?;
         let details = self.gb_mod(gb)?;
-        let stem = |n: &str| n.chars().take_while(|c| !c.is_ascii_digit()).collect::<String>().trim_end_matches(['_', '-', ' ', 'v', '.']).to_lowercase();
         let file = match details.files.as_slice() {
             [] => return Err(SummError::NotFound("the submission has no downloadable files".into())),
             [one] => one.clone(),
             many => {
-                let wanted = m.source_name.as_deref().map(stem).filter(|s| !s.is_empty());
-                let mut hits: Vec<_> = many.iter().filter(|f| wanted.as_deref() == Some(stem(&f.file_name).as_str())).collect();
+                let wanted = m.source_name.as_deref().map(release_stem).filter(|s| !s.is_empty());
+                let mut hits: Vec<_> = many.iter().filter(|f| wanted.as_deref() == Some(release_stem(&f.file_name).as_str())).collect();
                 hits.sort_by_key(|f| std::cmp::Reverse(f.date_added));
                 hits.first().map(|f| (*f).clone()).ok_or_else(|| SummError::Conflict("this submission has several files; choose which one to download".into()))?
             }
         };
-        self.download_gb_file(gb, file.id)
+        let d = self.download_gb_file(gb, file.id)?;
+        self.db.set_json(&update_target_key(&d.id), &m.id)?;
+        Ok(d)
     }
 }

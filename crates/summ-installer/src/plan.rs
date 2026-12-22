@@ -136,21 +136,19 @@ fn mod_names(db: &Database, emulator_id: &str) -> Result<HashMap<String, ModReco
 pub fn plan_install(ctx: InstallContext<'_>, files: &[(StoragePath, u64)], req: InstallRequest) -> Result<InstallPlan> {
     let s = ctx.storage;
     let mods = mod_names(ctx.db, ctx.emulator_id)?;
-    let mod_id = match &req.existing_mod_id {
-        Some(id) => {
-            let m = mods.get(id).ok_or_else(|| SummError::NotFound(format!("mod {id}")))?;
-            if !m.enabled {
-                return Err(SummError::InvalidInput(format!("enable \"{}\" before updating it", m.name)));
-            }
-            id.clone()
-        }
-        None => uuid::Uuid::new_v4().simple().to_string(),
+    let existing = match &req.existing_mod_id {
+        Some(id) => Some(mods.get(id).ok_or_else(|| SummError::NotFound(format!("mod {id}")))?),
+        None => None,
     };
+    let mod_id = existing.map(|m| m.id.clone()).unwrap_or_else(|| uuid::Uuid::new_v4().simple().to_string());
 
     let opts = ClassifyOptions { fallback_folder: req.name.clone(), skip_bundled_loaders: req.skip_bundled_loaders };
     let classification = classify(files, ctx.layout, &opts, req.layout_overrides.as_deref());
 
     let mut warnings = classification.warnings.clone();
+    if let Some(m) = existing.filter(|m| !m.enabled) {
+        warnings.push(format!("\"{}\" is disabled; installing this will enable it.", m.name));
+    }
     let mut conflicts: Vec<ConflictView> = Vec::new();
     let mut items = Vec::new();
     let mut seen: HashMap<String, StoragePath> = HashMap::new();
@@ -184,6 +182,11 @@ pub fn plan_install(ctx: InstallContext<'_>, files: &[(StoragePath, u64)], req: 
             Some(f) if f.owner_type == OwnerType::Framework => {
                 framework_skipped.push(dest.to_string());
                 (PlanAction::Skip, Prior::Framework(f))
+            }
+            // The mod is disabled (its copy sits in the stash), so the file on disk is not its own.
+            Some(f) if f.owner_id == mod_id && f.stashed && on_disk.is_some() => {
+                unmanaged_replaced.push(dest.to_string());
+                (PlanAction::Replace, Prior::Unmanaged)
             }
             Some(f) if f.owner_id == mod_id => {
                 if on_disk.is_some() { (PlanAction::Replace, Prior::Same(f)) } else { (PlanAction::Create, Prior::Same(f)) }
@@ -413,11 +416,23 @@ pub fn execute_install(
     let mut warnings = Vec::new();
     let mut done = 0u64;
 
+    // Updating a disabled mod replaces its stashed copy; the new version goes live.
+    if plan.request.existing_mod_id.is_some() {
+        for f in ctx.db.files_of(OwnerType::Mod, &plan.mod_id)?.iter().filter(|f| f.stashed) {
+            let stash = ctx.stash_path(&plan.mod_id, &sp(&f.path)?)?;
+            if ctx.storage.metadata(&stash)?.is_some() {
+                txn.backup(&stash)?;
+            }
+        }
+    }
+
     for it in &plan.items {
         match (&it.action, &it.prior) {
             (PlanAction::Skip, _) => continue,
-            (PlanAction::Remove, _) => {
-                if ctx.storage.metadata(&it.dest)?.is_some() {
+            (PlanAction::Remove, prior) => {
+                // A stashed file was handled above; whatever is at `dest` is not ours.
+                let stashed = matches!(prior, Prior::Same(f) if f.stashed);
+                if !stashed && ctx.storage.metadata(&it.dest)?.is_some() {
                     txn.backup(&it.dest)?;
                 }
                 removed.push(it.dest.to_string());
