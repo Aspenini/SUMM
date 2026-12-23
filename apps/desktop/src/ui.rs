@@ -467,6 +467,11 @@ impl Ui {
     pub fn divider(&mut self) {
         self.push(B { kind: Kind::Divider, ..Default::default() });
     }
+
+    /// The attribution that Slint's Royalty-free License requires.
+    pub fn about_slint(&mut self) {
+        self.push(B { kind: Kind::AboutSlint, ..Default::default() });
+    }
 }
 
 // ------------------------------------------------------------------ syncing

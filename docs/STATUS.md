@@ -1,6 +1,6 @@
 # SUMM status: verified, untested, limitations
 
-Last updated 2026-12-13.
+Last updated 2026-12-22.
 
 ## Verified
 
@@ -18,6 +18,7 @@ Last updated 2026-12-13.
   - Setup accepted a granted folder that has an `sdmc` subfolder.
   - A local ZIP went through the full cycle in that folder via SAF: plan, install, disable, enable, verify (detected a changed file), uninstall (kept the changed file in `.summ/kept`).
   - The OLED theme works, and gamepad keys work: D-pad focus, A, L1/R1.
+- **Release builds** (`just release`): on the same Android image, the minified x86_64 release APK starts, loads GameBanana feeds and passes the storage self-test. The packaged Windows executable starts in a real window and needs no Visual C++ runtime.
 - **Desktop (Windows), Slint frontend**: builds without warnings. Every screen was reviewed in screenshots rendered by the app itself (Slint software renderer, `screenshots` feature, see `apps/desktop/src/shots.rs`), against a scratch data folder and a fake Eden folder:
   - Setup wizard: detection, choosing a folder by path, choosing the game version manually, framework recommendations.
   - Discover with live GameBanana feeds, search, preview images and the category list; a mod page with its image gallery, files, requirements, description (links and formatting) and permissions.
@@ -50,6 +51,6 @@ Last updated 2026-12-13.
 ## Not done yet
 
 - CI workflows (desktop on Windows/Linux/macOS, Android).
-- Packaging (Windows installer, AppImage, macOS bundle, signed APK/AAB).
+- Packaging beyond the Windows ZIP and signed APK (Windows installer and code signing, AppImage, macOS bundle, AAB).
 - The `tests/` integration crate is still a placeholder.
 - User and developer documentation beyond this file.

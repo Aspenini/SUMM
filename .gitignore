@@ -13,3 +13,4 @@ apps/android/.idea/
 *.jks
 # Packaging output
 /dist/
+keystore.properties

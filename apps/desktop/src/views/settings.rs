@@ -113,11 +113,9 @@ impl App {
         });
         ui.buttons(vec![open, cleanup, reset]);
 
-        ui.divider();
-        ui.muted(format!(
-            "SUMM {} — not affiliated with Nintendo, GameBanana or any emulator project. The interface is built with Slint (slint.dev), used under its Royalty-free License.",
-            env!("CARGO_PKG_VERSION")
-        ));
+        ui.heading("About");
+        ui.muted(format!("SUMM {} — not affiliated with Nintendo, GameBanana or any emulator project.", env!("CARGO_PKG_VERSION")));
+        ui.about_slint();
         ui
     }
 

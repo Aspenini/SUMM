@@ -1,3 +1,4 @@
+import java.util.Properties
 import org.gradle.api.tasks.Exec
 
 plugins {
@@ -12,6 +13,17 @@ val rustProfile = "release"
 // ABIs to build, e.g. -Psumm.abis=arm64-v8a,x86_64 (each needs `rustup target add`).
 val abis = ((findProperty("summ.abis") as String?) ?: "arm64-v8a").split(",").map { it.trim() }.filter { it.isNotEmpty() }
 
+// One version for every app: the workspace version in the root Cargo.toml.
+val summVersion = Regex("(?m)^version = \"(\\d+)\\.(\\d+)\\.(\\d+)\"")
+    .find(repoRoot.resolve("Cargo.toml").readText())
+    ?.destructured
+    ?: error("No x.y.z version found in Cargo.toml")
+
+// Release signing. keystore.properties is never committed; without it release APKs are unsigned.
+val keystoreFile = file((findProperty("summ.keystoreProperties") as String?) ?: rootProject.file("keystore.properties"))
+val keystore = Properties().apply { if (keystoreFile.exists()) keystoreFile.inputStream().use { load(it) } }
+fun keystoreValue(key: String): String = keystore.getProperty(key)?.takeIf { it.isNotBlank() } ?: error("$keystoreFile has no $key")
+
 android {
     namespace = "dev.summ.android"
     compileSdk = 36
@@ -20,13 +32,25 @@ android {
         applicationId = "dev.summ.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = summVersion.let { (major, minor, patch) -> major.toInt() * 10000 + minor.toInt() * 100 + patch.toInt() }
+        versionName = summVersion.toList().joinToString(".")
         ndk { abiFilters += abis }
+    }
+
+    signingConfigs {
+        if (keystoreFile.exists()) {
+            create("release") {
+                storeFile = keystoreFile.parentFile.resolve(keystoreValue("storeFile"))
+                storePassword = keystoreValue("storePassword")
+                keyAlias = keystoreValue("keyAlias")
+                keyPassword = keystore.getProperty("keyPassword") ?: storePassword
+            }
+        }
     }
 
     buildTypes {
         release {
+            signingConfig = signingConfigs.findByName("release")
             isMinifyEnabled = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }

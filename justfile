@@ -67,6 +67,10 @@ android-ui abis="arm64-v8a":
 android-release abis="arm64-v8a":
     {{gradlew}} assembleRelease "-Psumm.abis={{abis}}"
 
+# Build the release files (Windows ZIP, signed APK, checksums) into dist/
+release:
+    powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File scripts/release.ps1
+
 # Build and install the debug APK on the connected device or emulator
 [working-directory: 'apps/android']
 android-install abis="arm64-v8a":

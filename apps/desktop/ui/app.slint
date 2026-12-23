@@ -1,11 +1,11 @@
 // SUMM desktop UI. Rust builds each page as a list of blocks (see src/ui.rs); this file
 // renders them with Slint's standard widgets and reports interaction through `Ui`.
 
-import { Button, LineEdit, TextEdit, ComboBox, Switch, CheckBox, ProgressIndicator, ScrollView, Palette } from "std-widgets.slint";
+import { Button, LineEdit, TextEdit, ComboBox, Switch, CheckBox, ProgressIndicator, ScrollView, Palette, AboutSlint } from "std-widgets.slint";
 
 export enum Tone { normal, muted, warning, danger, success, info, accent }
 
-export enum Kind { heading, text, buttons, card, row, input, multiline, choice, check, images, rich, tiles, mono, divider }
+export enum Kind { heading, text, buttons, card, row, input, multiline, choice, check, images, rich, tiles, mono, divider, about-slint }
 
 export struct Btn {
     label: string,
@@ -500,6 +500,12 @@ component BlockView inherits VerticalLayout {
             }
         }
     }
+    // Slint's Royalty-free License requires this widget in the app.
+    if b.kind == Kind.about-slint: HorizontalLayout {
+        alignment: start;
+        AboutSlint { }
+    }
+
     if b.kind == Kind.divider: Rectangle {
         height: 1px;
         background: Theme.border;
