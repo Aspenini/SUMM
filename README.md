@@ -4,9 +4,6 @@ SUMM finds, installs and manages Super Smash Bros. Ultimate mods for the [Eden](
 
 **[Download the latest version](https://github.com/Aspenini/SUMM/releases)**
 
-> [!WARNING]
-> SUMM is an early version. Its automated tests pass, but installing mods into a real copy of Eden and loading them in the game has not been confirmed yet. Back up your Eden data and saves before you use it.
-
 ## Features
 
 - **Find mods:** browse and search GameBanana, and download mods inside the app.
@@ -45,6 +42,8 @@ No root is needed.
 
 ## Get started
 
+As with any modding tool, back up your Eden data and saves first.
+
 1. Close Eden, then open SUMM and follow the setup.
    - **Windows:** SUMM looks for Eden by itself. If it isn't found, choose Eden's data folder.
    - **Android:** when the folder picker opens, choose **Eden** in its side menu, then **Use this folder**.
@@ -59,7 +58,7 @@ On Android, run **More → Storage test → Eden data folder** first. If any lin
 
 - RAR mods can't be installed on Android.
 - Large mods can be slow to turn on or off on Android, because Eden's folders have to be copied instead of moved.
-- Linux and macOS builds have not been tested, so there are no downloads for them.
+- There are no Linux or macOS downloads yet.
 
 ## Report a problem
 
